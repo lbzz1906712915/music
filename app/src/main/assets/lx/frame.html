@@ -1,0 +1,34 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>lx frame</title>
+</head>
+<body>
+<script src="runtime.js"></script>
+<script>
+(function () {
+  var raw = decodeURIComponent(location.hash.slice(1));
+  var sep = raw.indexOf(':');
+  if (sep < 0) return;
+  var id = raw.slice(0, sep);
+  var asset = raw.slice(sep + 1);
+  lxInit(id);
+  function loaded(ok) {
+    try {
+      if (parent && typeof parent.__lxLoaded === 'function') {
+        parent.__lxLoaded(id, ok);
+        return;
+      }
+    } catch (e) {}
+    try { parent.postMessage({ __lx: 'loaded', id: id, ok: ok }, '*'); } catch (e) {}
+  }
+  var s = document.createElement('script');
+  s.src = 'file:///android_asset/lx/' + asset;
+  s.onload = function () { loaded(true); };
+  s.onerror = function () { loaded(false); };
+  document.body.appendChild(s);
+})();
+</script>
+</body>
+</html>

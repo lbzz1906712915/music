@@ -1,0 +1,68 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>lx runtime</title>
+</head>
+<body>
+<script>
+(function () {
+  var frames = {};
+
+  function post(channel, obj) {
+    try { Native.post(channel, JSON.stringify(obj)); } catch (e) {}
+  }
+
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || !d.__lx) return;
+    if (d.__lx === 'loaded') {
+      post('loaded', { id: d.id, ok: !!d.ok });
+    } else if (d.__lx === 'send') {
+      post('send', d.payload);
+    } else if (d.__lx === 'resolve') {
+      post('resolve', d.payload);
+    }
+  });
+
+  // iframe 直接调用，绕开 file:// 下 postMessage 的不确定性。
+  window.__lxFromFrame = function (channel, payload) {
+    post(channel, payload);
+  };
+
+  window.__lxLoaded = function (id, ok) {
+    post('loaded', { id: id, ok: !!ok });
+  };
+
+  // 每个脚本单独一个不可见 iframe，各自持有 globalThis.lx，互不覆盖、互不撞声明。
+  window.__lxLoad = function (id, asset) {
+    var f = document.createElement('iframe');
+    f.style.display = 'none';
+    f.setAttribute('data-id', id);
+    f.src = 'frame.html#' + encodeURIComponent(id + ':' + asset);
+    frames[id] = f;
+    document.body.appendChild(f);
+    post('harness', { ok: true, id: id });
+    return true;
+  };
+
+  window.__lxResolve = function (reqId, id, platform, quality, infoJson) {
+    var f = frames[id];
+    var w = f && f.contentWindow;
+    if (!w || typeof w.__lxResolve !== 'function') {
+      post('resolve', { reqId: reqId, ok: false, error: '脚本未就绪' });
+      return;
+    }
+    try {
+      w.__lxResolve(reqId, platform, quality, infoJson);
+    } catch (e) {
+      post('resolve', { reqId: reqId, ok: false, error: String((e && e.message) || e) });
+    }
+  };
+
+  window.__lxReady = true;
+  post('harness', { ok: true });
+})();
+</script>
+</body>
+</html>
