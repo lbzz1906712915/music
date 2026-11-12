@@ -8,6 +8,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 
 /** 音乐页 Tab 图标：两个符头 + 连线，避免引入 material-icons-extended。 */
@@ -30,17 +31,60 @@ fun MusicNoteGlyph(modifier: Modifier = Modifier, color: Color) {
 
 @Composable
 fun PlayGlyph(modifier: Modifier = Modifier, color: Color) {
+    TransportTriangle(modifier, color, left = false, inset = 0.16f)
+}
+
+/** 上一首/下一首：圆角实心三角，和播放键同一套几何，不带竖条。 */
+@Composable
+fun PrevGlyph(modifier: Modifier = Modifier, color: Color) {
+    TransportTriangle(modifier, color, left = true, inset = 0.13f)
+}
+
+@Composable
+fun NextGlyph(modifier: Modifier = Modifier, color: Color) {
+    TransportTriangle(modifier, color, left = false, inset = 0.13f)
+}
+
+/** 统一画圆角三角，避免之前那种尖角；圆角半径跟图标尺寸走。 */
+@Composable
+private fun TransportTriangle(modifier: Modifier, color: Color, left: Boolean, inset: Float) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val path = Path().apply {
-            moveTo(w * 0.3f, h * 0.18f)
-            lineTo(w * 0.82f, h * 0.5f)
-            lineTo(w * 0.3f, h * 0.82f)
-            close()
-        }
-        drawPath(path, color)
+        val radius = minOf(w, h) * 0.12f
+        val tip = if (left) inset * w else (1f - inset) * w
+        val base = if (left) (1f - inset) * w else inset * w
+        val points = listOf(
+            Offset(base, inset * h),
+            Offset(base, (1f - inset) * h),
+            Offset(tip, h * 0.5f),
+        )
+        drawPath(roundedPolygon(points, radius), color)
     }
+}
+
+/** 多边形转圆角路径：每个顶点沿两边各切一段，再用二次曲线把角包圆。 */
+private fun roundedPolygon(points: List<Offset>, radius: Float): Path {
+    val path = Path()
+    val n = points.size
+    for (i in 0 until n) {
+        val cur = points[i]
+        val prev = points[(i - 1 + n) % n]
+        val next = points[(i + 1) % n]
+        val p1 = moveToward(cur, prev, radius)
+        val p2 = moveToward(cur, next, radius)
+        if (i == 0) path.moveTo(p1.x, p1.y) else path.lineTo(p1.x, p1.y)
+        path.quadraticBezierTo(cur.x, cur.y, p2.x, p2.y)
+    }
+    path.close()
+    return path
+}
+
+private fun moveToward(from: Offset, to: Offset, dist: Float): Offset {
+    val d = to - from
+    val len = d.getDistance()
+    if (len <= 0.0001f) return from
+    return from + d * (minOf(dist, len / 2f) / len)
 }
 
 @Composable
@@ -97,6 +141,31 @@ fun QueueGlyph(modifier: Modifier = Modifier, color: Color) {
             close()
         }
         drawPath(path, color)
+    }
+}
+
+/** 评论：气泡 + 三个点。 */
+@Composable
+fun CommentGlyph(modifier: Modifier = Modifier, color: Color) {
+    Canvas(modifier) {
+        val w = size.width
+        val h = size.height
+        val stroke = w * 0.075f
+        val bubble = Path().apply {
+            moveTo(w * 0.2f, h * 0.26f)
+            lineTo(w * 0.8f, h * 0.26f)
+            cubicTo(w * 0.88f, h * 0.26f, w * 0.88f, h * 0.6f, w * 0.8f, h * 0.6f)
+            lineTo(w * 0.44f, h * 0.6f)
+            lineTo(w * 0.28f, h * 0.76f)
+            lineTo(w * 0.3f, h * 0.6f)
+            cubicTo(w * 0.16f, h * 0.6f, w * 0.16f, h * 0.26f, w * 0.2f, h * 0.26f)
+            close()
+        }
+        drawPath(bubble, color, style = Stroke(stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        val r = w * 0.045f
+        drawCircle(color, r, Offset(w * 0.38f, h * 0.43f))
+        drawCircle(color, r, Offset(w * 0.5f, h * 0.43f))
+        drawCircle(color, r, Offset(w * 0.62f, h * 0.43f))
     }
 }
 

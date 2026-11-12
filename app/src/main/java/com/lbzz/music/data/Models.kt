@@ -12,10 +12,74 @@ data class Track(
     val sourceName: String,
     val songId: String = "",
     val platform: String = "wy",
+    val coverUrl: String = "",
     val lyrics: List<LyricLine> = emptyList(),
 )
 
-data class LyricLine(val timeMs: Long, val text: String)
+/** 网易云排行榜：id 直接对应官方榜单歌单。 */
+data class RankItem(
+    val id: String,
+    val name: String,
+    val coverUrl: String,
+    val note: String,
+)
+
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    val translation: String = "",
+)
+
+/** 搜索结果里的专辑。 */
+data class AlbumItem(
+    val id: String,
+    val name: String,
+    val artist: String,
+    val coverUrl: String,
+    val publishTime: Long = 0L,
+)
+
+/** 专辑详情（含曲目）。 */
+data class AlbumDetail(
+    val name: String,
+    val artist: String,
+    val coverUrl: String,
+    val tracks: List<Track>,
+)
+
+/** 一条网易云评论（只读，含点赞数）。 */
+data class CommentItem(
+    val id: Long,
+    val nickname: String,
+    val avatarUrl: String,
+    val content: String,
+    val likedCount: Int,
+    val timeMs: Long,
+)
+
+data class CommentPage(
+    val total: Int,
+    val hot: List<CommentItem>,
+    val items: List<CommentItem>,
+    val hasMore: Boolean,
+)
+
+/** 播放模式：列表循环 / 随机播放 / 单曲循环，跟网易云一致。 */
+enum class PlayMode(val key: String, val label: String) {
+    LIST("list", "列表循环"),
+    SHUFFLE("shuffle", "随机播放"),
+    SINGLE("single", "单曲循环");
+
+    fun next(): PlayMode = when (this) {
+        LIST -> SHUFFLE
+        SHUFFLE -> SINGLE
+        SINGLE -> LIST
+    }
+
+    companion object {
+        fun fromKey(key: String?): PlayMode = entries.firstOrNull { it.key == key } ?: LIST
+    }
+}
 
 /** 音源脚本。available = 最近一次测试结果，enabled = 用户开关。 */
 data class AudioSource(

@@ -1,36 +1,65 @@
 package com.lbzz.music.ui.player
 
+import androidx.compose.foundation.Canvas
+import com.lbzz.music.ui.common.coverPalette
+import com.lbzz.music.ui.common.PaletteBackground
+import androidx.compose.runtime.produceState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -41,149 +70,163 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import com.lbzz.music.R
 import com.lbzz.music.data.AppState
+import com.lbzz.music.data.PlayMode
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.CollapseButton
+import com.lbzz.music.data.CommentItem
+import com.lbzz.music.ui.common.CoverBlurBackground
+import com.lbzz.music.ui.common.CoverImage
+import com.lbzz.music.ui.common.AvatarImage
+import com.lbzz.music.ui.common.CommentGlyph
+import com.lbzz.music.ui.common.NextGlyph
 import com.lbzz.music.ui.common.PauseGlyph
 import com.lbzz.music.ui.common.PlayGlyph
-import com.lbzz.music.ui.common.QueueGlyph
-import com.lbzz.music.ui.common.SkipGlyph
+import com.lbzz.music.ui.common.PrevGlyph
 import com.lbzz.music.ui.theme.AppColor
 
 /**
- * 播放页：不做唱片和唱臂，直接上方信息 + 中段歌词 + 底部控制。
- * 下拉超过 120dp 关闭，未过阈值回弹。
+ * 播放页：现在是首页主页面，不再做下拉关闭，上方只留设置入口。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(state: AppState, onClose: () -> Unit) {
+fun PlayerScreen(
+    state: AppState,
+    onOpenSettings: () -> Unit,
+    onOpenArtist: (String) -> Unit,
+    isActive: Boolean = true,
+) {
     val track = state.current
     val lyrics = if (state.lyrics.isNotEmpty()) state.lyrics else track.lyrics
-    val currentLine = lyrics.indexOfLast { it.timeMs <= state.positionMs }.coerceAtLeast(0)
+    // 只在跨行时才让整页重组，进度本身交给 SeekBar / 时间文本各自读取。
+    val currentLine by remember(lyrics) {
+        derivedStateOf { lyrics.indexOfLast { it.timeMs <= state.positionMs }.coerceAtLeast(0) }
+    }
     val listState = rememberLazyListState()
-    val density = LocalDensity.current
-    var dragY by remember { mutableFloatStateOf(0f) }
-    val threshold = with(density) { 120.dp.toPx() }
-
-    LaunchedEffect(currentLine, track.id) {
-        if (lyrics.isNotEmpty()) {
-            listState.animateScrollToItem(currentLine)
+    var showCover by remember { mutableStateOf(false) }
+    var markerLine by remember { mutableIntStateOf(-1) }
+    var browsing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    var hintJob by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
+    LaunchedEffect(track.id, isActive) {
+        if (isActive) state.ensureCoverComments()
+    }
+    // 页面不可见（切到发现页或 App 退后台）时，评论轮播停止计时
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    var foreground by remember { mutableStateOf(true) }
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            when (event) {
+                androidx.lifecycle.Lifecycle.Event.ON_RESUME -> foreground = true
+                androidx.lifecycle.Lifecycle.Event.ON_PAUSE -> foreground = false
+                else -> Unit
+            }
         }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     Box(
         Modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = dragY }
-            .pointerInput(track.id) {
-                detectVerticalDragGestures(
-                    onDragEnd = {
-                        if (dragY > threshold) onClose() else dragY = 0f
-                    },
-                    onDragCancel = { dragY = 0f },
-                    onVerticalDrag = { change, delta ->
-                        change.consume()
-                        dragY = (dragY + delta).coerceAtLeast(0f)
-                    }
-                )
-            }
     ) {
-        // 底：模糊封面氛围 + 黑 36→62% 渐变（M1 用同色径向渐变代替真实模糊）
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        listOf(
-                            Color(track.coverEnd).copy(alpha = 0.55f),
-                            AppColor.PlayerBg,
-                            AppColor.PlayerBg
-                        )
-                    )
-                )
-        )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        listOf(Color(track.coverStart).copy(alpha = 0.22f), Color.Transparent),
-                        center = Offset.Unspecified
-                    )
-                )
-        )
+        // 背景由外层统一画一次（两个页面共用），这里只放内容，切换页面不再重画背景
 
         Column(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
         ) {
-            Row(
+            // 歌词区：吃掉中间剩余高度，当前行靠视口一半的留白精确居中，不再顶着“歌词”标签往下掉。
+            BoxWithConstraints(
                 Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CollapseButton(onClick = onClose)
-                Column(
-                    Modifier.weight(1f),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        track.title,
-                        fontSize = 16.sp,
-                        lineHeight = 20.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        track.artist,
-                        fontSize = 11.sp,
-                        lineHeight = 15.sp,
-                        color = Color.White.copy(alpha = 0.7f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .clickable { state.showToast("分享还没做") },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Share, "分享", Modifier.size(19.dp), tint = Color.White.copy(alpha = 0.85f))
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-            Text(
-                "歌词",
-                fontSize = 11.sp,
-                color = Color.White.copy(alpha = 0.42f),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                textAlign = TextAlign.Center
-            )
-
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(horizontal = 28.dp),
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 96.dp),
-                userScrollEnabled = false
             ) {
+                val areaWidth = maxWidth
+                val areaHeight = maxHeight
+                val hasTranslation = lyrics.any { it.translation.isNotBlank() }
+                Box(Modifier.fillMaxSize()) {
+                Crossfade(targetState = showCover, animationSpec = tween(220), label = "playerMode") { coverMode ->
+                if (coverMode) {
+                    CoverCommentPage(
+                        state = state,
+                        onBack = { showCover = false },
+                        coverSize = (areaWidth * 0.26f).coerceIn(80.dp, 140.dp),
+                        running = isActive && foreground,
+                    )
+                } else {
+                // 一行含上下留白约 38dp；算出半屏能放几行，当前行从顶部往下走到中线后就停住。
+                val centerLines = ((areaHeight / 2) / 38.dp).toInt().coerceAtLeast(0)
+                // 视口底部放不完整的半句直接隐藏；用 snapshotFlow 监听，避免每次布局都重组。
+                // 自动跟随：不在浏览状态时，当前行始终停在中线上方一行
+                LaunchedEffect(currentLine, lyrics.size, browsing) {
+                    if (lyrics.isNotEmpty() && !browsing) {
+                        listState.animateScrollToItem((currentLine - centerLines + 1).coerceAtLeast(0))
+                    }
+                }
+                // 浏览态：任何一次新拖动都取消旧计时，重新从松手 0.5s 开始算
+                LaunchedEffect(listState) {
+                    launch {
+                        listState.interactionSource.interactions.collect { interaction ->
+                            if (interaction is DragInteraction.Start) {
+                                hintJob?.cancel()
+                                browsing = true
+                                markerLine = -1
+                            }
+                        }
+                    }
+                    snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+                        if (scrolling) {
+                            hintJob?.cancel()
+                            markerLine = -1
+                        } else if (browsing) {
+                            hintJob?.cancel()
+                            hintJob = scope.launch {
+                                delay(500)
+                                if (listState.isScrollInProgress) return@launch
+                                val line = lineAtAnchor(listState)
+                                if (line >= 0 && line != currentLine) markerLine = line
+                                delay(3_000)
+                                if (listState.isScrollInProgress) return@launch
+                                // 到点一定收回标记并恢复跟随，不会再被新拖动卡住
+                                markerLine = -1
+                                browsing = false
+                            }
+                        }
+                    }
+                }
+                var cutIndex by remember { mutableIntStateOf(-1) }
+                LaunchedEffect(listState) {
+                    snapshotFlow {
+                        val info = listState.layoutInfo
+                        info.visibleItemsInfo
+                            .firstOrNull { it.offset + it.size > info.viewportEndOffset + 2 }
+                            ?.index ?: -1
+                    }.collect { cutIndex = it }
+                }
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 32.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) { showCover = true },
+                    userScrollEnabled = true
+                ) {
                 if (lyrics.isEmpty()) {
                     item {
                         Text(
@@ -195,27 +238,90 @@ fun PlayerScreen(state: AppState, onClose: () -> Unit) {
                         )
                     }
                 } else {
-                    items(lyrics.size) { index ->
-                        val line = lyrics[index]
+                    itemsIndexed(lyrics, key = { index, _ -> index }) { index, line ->
                         val active = index == currentLine
-                        Text(
-                            line.text,
-                            fontSize = if (active) 18.sp else 15.sp,
-                            lineHeight = if (active) 26.sp else 24.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                            color = if (active) Color.White else Color.White.copy(alpha = 0.42f),
-                            textAlign = TextAlign.Center,
-                            modifier = Modifier
+                        val showTrans = state.lyricTranslation && line.translation.isNotBlank()
+                        Box(Modifier.fillMaxWidth()) {
+                        Column(
+                            Modifier
                                 .fillMaxWidth()
                                 .graphicsLayer {
-                                    val scale = if (active) 1.04f else 1f
+                                    val scale = if (active) 1.06f else 1f
                                     scaleX = scale
                                     scaleY = scale
+                                    alpha = if (index == cutIndex) 0f else 1f
                                 }
-                                .padding(vertical = 7.dp)
-                        )
+                                .padding(vertical = 7.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                line.text,
+                                // 字号/字重对所有行完全一致：高亮只改颜色和缩放，
+                                // 不参与测量，当前句再长也不会换行重排、把下面的歌词顶下去。
+                                fontSize = 16.sp,
+                                lineHeight = 24.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = if (active) Color.White else Color.White.copy(alpha = 0.42f),
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            if (showTrans) {
+                                Text(
+                                    line.translation,
+                                    fontSize = 12.sp,
+                                    lineHeight = 17.sp,
+                                    color = if (active) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.3f),
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 2.dp)
+                                )
+                            }
+                        }
+                        if (index == markerLine) {
+                            Box(
+                                Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .size(32.dp)
+                                    .clip(CircleShape)
+                                    .clickable {
+                                        state.seekTo(line.timeMs)
+                                        markerLine = -1
+                                        browsing = false
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                PlayGlyph(Modifier.size(16.dp), Color.White)
+                            }
+                        }
+                        }
                     }
                 }
+                }
+                }
+            }
+            if (!showCover && hasTranslation) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 22.dp, bottom = 6.dp)
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Color.White.copy(alpha = if (state.lyricTranslation) 0.1f else 0.05f)
+                        )
+                        .clickable { state.toggleLyricTranslation() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        "译",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = if (state.lyricTranslation) Color.White.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.28f)
+                    )
+                }
+            }
+            }
             }
 
             Column(
@@ -223,48 +329,125 @@ fun PlayerScreen(state: AppState, onClose: () -> Unit) {
                     .fillMaxWidth()
                     .padding(horizontal = 24.dp)
             ) {
-                val duration = state.durationMs.coerceAtLeast(1L)
-                Slider(
-                    value = state.positionMs.toFloat().coerceIn(0f, duration.toFloat()),
-                    onValueChange = { state.seekTo(it.toLong()) },
-                    valueRange = 0f..duration.toFloat(),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(26.dp),
-                    colors = SliderDefaults.colors(
-                        thumbColor = Color.White,
-                        activeTrackColor = Color.White.copy(alpha = 0.92f),
-                        inactiveTrackColor = Color.White.copy(alpha = 0.22f),
-                        activeTickColor = Color.Transparent,
-                        inactiveTickColor = Color.Transparent
-                    )
-                )
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(state.positionMs.asClock(), fontSize = 10.sp, color = Color.White.copy(alpha = 0.62f))
-                    Spacer(Modifier.weight(1f))
-                    Text(state.durationMs.asClock(), fontSize = 10.sp, color = Color.White.copy(alpha = 0.62f))
+                Spacer(Modifier.height(10.dp))
+                // 歌名压在进度条上方，收藏在歌名右边、评论再往右（对齐网易云播放页）。
+                Row(
+                    Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            track.title,
+                            fontSize = 18.sp,
+                            lineHeight = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.height(4.dp))
+                        // 多歌手按分隔符拆开，点谁搜谁
+                        Row(Modifier.fillMaxWidth()) {
+                            track.artist
+                                .split(';', '/', '、', '，')
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                                .forEachIndexed { index, name ->
+                                    if (index > 0) {
+                                        Text(
+                                            " / ",
+                                            fontSize = 12.sp,
+                                            color = Color.White.copy(alpha = 0.45f)
+                                        )
+                                    }
+                                    Text(
+                                        name,
+                                        fontSize = 12.sp,
+                                        lineHeight = 17.sp,
+                                        color = Color.White.copy(alpha = 0.7f),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.clickable { onOpenArtist(name) }
+                                    )
+                                }
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Box(
+                            Modifier
+                                .clip(CircleShape)
+                                .clickable { state.toggleLike() }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Icon(
+                                if (track.id in state.likedIds) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                                "喜欢",
+                                Modifier.size(22.dp),
+                                tint = if (track.id in state.likedIds) AppColor.Accent else Color.White.copy(alpha = 0.85f)
+                            )
+                        }
+                        Row(
+                            Modifier
+                                .clip(CircleShape)
+                                .clickable { state.openComments() }
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_comment),
+                                contentDescription = "评论",
+                                modifier = Modifier.size(23.dp),
+                                tint = Color.White.copy(alpha = 0.85f)
+                            )
+                            if (state.commentBadge > 0) {
+                                Text(
+                                    formatCount(state.commentBadge),
+                                    fontSize = 10.sp,
+                                    color = Color.White.copy(alpha = 0.75f),
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                 }
+                Spacer(Modifier.height(14.dp))
+                SeekBar(
+                    positionMs = { state.positionMs },
+                    durationMs = state.durationMs,
+                    onSeek = { state.seekTo(it) }
+                )
+                TimeRow(state, showLoading = state.resolving)
             }
 
             Row(
                 Modifier
                     .fillMaxWidth()
                     .height(72.dp)
-                    .padding(horizontal = 20.dp),
+                    .padding(horizontal = 26.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Box(
                     Modifier
                         .size(48.dp)
-                        .clickable { state.toggleLike() },
+                        .clickable { state.cyclePlayMode() },
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        if (track.id in state.likedIds) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                        "喜欢",
-                        Modifier.size(23.dp),
-                        tint = if (track.id in state.likedIds) AppColor.Accent else Color.White.copy(alpha = 0.85f)
+                        painter = painterResource(
+                            when (state.playMode) {
+                                PlayMode.LIST -> R.drawable.ic_flat_repeat
+                                PlayMode.SHUFFLE -> R.drawable.ic_flat_shuffle
+                                PlayMode.SINGLE -> R.drawable.ic_flat_repeat_one
+                            }
+                        ),
+                        contentDescription = state.playMode.label,
+                        modifier = Modifier.size(23.dp),
+                        tint = Color.White.copy(alpha = 0.85f)
                     )
                 }
                 Box(
@@ -273,20 +456,18 @@ fun PlayerScreen(state: AppState, onClose: () -> Unit) {
                         .clickable { state.playPrev() },
                     contentAlignment = Alignment.Center
                 ) {
-                    SkipGlyph(Modifier.size(26.dp), Color.White, next = false)
+                    PrevGlyph(Modifier.size(32.dp), Color.White)
                 }
                 Box(
                     Modifier
-                        .size(64.dp)
-                        .clip(CircleShape)
-                        .background(Color.White)
+                        .size(84.dp)
                         .clickable { state.togglePlay() },
                     contentAlignment = Alignment.Center
                 ) {
                     if (state.playing) {
-                        PauseGlyph(Modifier.size(24.dp), AppColor.PlayerBg)
+                        PauseGlyph(Modifier.size(54.dp), Color.White)
                     } else {
-                        PlayGlyph(Modifier.size(24.dp), AppColor.PlayerBg)
+                        PlayGlyph(Modifier.size(54.dp), Color.White)
                     }
                 }
                 Box(
@@ -295,41 +476,408 @@ fun PlayerScreen(state: AppState, onClose: () -> Unit) {
                         .clickable { state.playNext() },
                     contentAlignment = Alignment.Center
                 ) {
-                    SkipGlyph(Modifier.size(26.dp), Color.White, next = true)
+                    NextGlyph(Modifier.size(32.dp), Color.White)
                 }
                 Box(
                     Modifier
                         .size(48.dp)
-                        .clickable { state.showToast("播放队列还没做") },
+                        .clickable { state.openQueue() },
                     contentAlignment = Alignment.Center
                 ) {
-                    QueueGlyph(Modifier.size(23.dp), Color.White.copy(alpha = 0.85f))
+                    Icon(
+                        painter = painterResource(R.drawable.ic_flat_queue),
+                        contentDescription = "播放列表",
+                        modifier = Modifier.size(23.dp),
+                        tint = Color.White.copy(alpha = 0.85f)
+                    )
                 }
             }
 
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 24.dp, end = 24.dp, bottom = 18.dp),
-                verticalAlignment = Alignment.CenterVertically
+        }
+
+        if (state.showComments) {
+            val commentSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { state.closeComments() },
+                sheetState = commentSheetState,
+                containerColor = Color(0xFF101013),
+                dragHandle = {
+                    Box(
+                        Modifier
+                            .padding(top = 10.dp, bottom = 6.dp)
+                            .size(width = 34.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.25f))
+                    )
+                }
             ) {
-                Text(
-                    buildString {
-                        append(state.lastQuality ?: "320K")
-                        append(" · ")
-                        append(state.lastSourceName ?: if (state.lastQuality == "缓存") "本地缓存" else (state.activeSource?.name ?: "等待音源"))
-                        if (state.resolving) append(" · 解析中")
-                    },
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.7f)
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "${state.positionMs.asClock()} / ${state.durationMs.asClock()}",
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.7f)
-                )
+                CommentsSheet(state)
+            }
+        }
+
+        if (state.showQueue) {
+            val queueSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+            ModalBottomSheet(
+                onDismissRequest = { state.closeQueue() },
+                sheetState = queueSheetState,
+                containerColor = Color(0xFF101013),
+                dragHandle = {
+                    Box(
+                        Modifier
+                            .padding(top = 10.dp, bottom = 6.dp)
+                            .size(width = 34.dp, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(Color.White.copy(alpha = 0.25f))
+                    )
+                }
+            ) {
+                QueueSheet(state)
             }
         }
     }
+}
+
+/** 播放列表：展示当前排好的播放顺序（随机模式就是打乱后的顺序），点哪首播哪首。 */
+@Composable
+private fun QueueSheet(state: AppState) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .fillMaxHeight(0.5f)
+                .padding(bottom = 18.dp)
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    state.queueTitle.ifBlank { "播放列表" },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "${state.playOrder.size} 首 · ${state.playMode.label}",
+                    fontSize = 11.sp,
+                    color = Color.White.copy(alpha = 0.55f)
+                )
+            }
+            val currentIndex = state.playOrder.indexOfFirst { it.id == state.current.id }
+            LazyColumn(
+                state = rememberLazyListState(
+                    initialFirstVisibleItemIndex = (currentIndex - 1).coerceAtLeast(0)
+                ),
+                modifier = Modifier.weight(1f)
+            ) {
+                itemsIndexed(state.playOrder, key = { _, t -> t.id }) { index, item ->
+                    val active = item.id == state.current.id
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                state.play(item)
+                                state.closeQueue()
+                            }
+                            .padding(horizontal = 20.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "${index + 1}",
+                            fontSize = 11.sp,
+                            color = if (active) AppColor.Accent else Color.White.copy(alpha = 0.4f),
+                            modifier = Modifier.width(26.dp)
+                        )
+                        Text(
+                            item.title,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = if (active) AppColor.Accent else Color.White,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            item.artist,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            color = Color.White.copy(alpha = 0.5f),
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (active) {
+                            Spacer(Modifier.width(8.dp))
+                            Text("播放中", fontSize = 10.sp, color = AppColor.Accent)
+                        }
+                    }
+                }
+            }
+        }
+}
+
+
+/** 评论面板：热评 + 最新评论，滚动到底自动翻页（匿名只读，带点赞数）。 */
+@Composable
+private fun CommentsSheet(state: AppState) {
+    val listState = rememberLazyListState()
+    val all = state.hotComments + state.comments
+    LaunchedEffect(listState, all.size) {
+        val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        if (all.isNotEmpty() && last >= all.size - 3) state.loadMoreComments()
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .fillMaxHeight(0.75f)
+    ) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("评论", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Spacer(Modifier.width(8.dp))
+            if (state.commentTotal > 0) {
+                Text("${state.commentTotal}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.5f))
+            }
+        }
+        if (state.commentsError != null && all.isEmpty()) {
+            Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                Text(state.commentsError ?: "", fontSize = 12.sp, color = Color.White.copy(alpha = 0.45f))
+            }
+            return@Column
+        }
+        LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+            if (state.hotComments.isNotEmpty()) {
+                item { SectionLabel("热评") }
+                items(state.hotComments, key = { "hot-${it.id}" }) { CommentRow(it) }
+            }
+            if (state.comments.isNotEmpty()) {
+                if (state.hotComments.isNotEmpty()) item { SectionLabel("最新评论") }
+                items(state.comments, key = { "c-${it.id}" }) { CommentRow(it) }
+            }
+            if (state.commentsLoading) {
+                item {
+                    Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
+                        Text("加载中…", fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Text(
+        text,
+        fontSize = 11.sp,
+        color = Color.White.copy(alpha = 0.45f),
+        modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+    )
+}
+
+@Composable
+private fun CommentRow(item: CommentItem) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 8.dp)
+    ) {
+        AvatarImage(item.avatarUrl, 32.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.nickname, fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(3.dp))
+            Text(item.content, fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f))
+            Spacer(Modifier.height(5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(relativeTime(item.timeMs), fontSize = 10.sp, color = Color.White.copy(alpha = 0.35f))
+                Spacer(Modifier.weight(1f))
+                Text("♡ ${item.likedCount}", fontSize = 10.sp, color = Color.White.copy(alpha = 0.45f))
+            }
+        }
+    }
+}
+
+/** 评论时间：刚发/分钟/小时/天，超过一个月直接给日期。 */
+private fun relativeTime(ms: Long): String {
+    if (ms <= 0L) return ""
+    val delta = System.currentTimeMillis() - ms
+    val minutes = delta / 60_000L
+    return when {
+        minutes < 1 -> "刚刚"
+        minutes < 60 -> "${minutes}分钟前"
+        minutes < 60 * 24 -> "${minutes / 60}小时前"
+        minutes < 60 * 24 * 30 -> "${minutes / (60 * 24)}天前"
+        else -> java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault()).format(java.util.Date(ms))
+    }
+}
+
+
+/** 数量按网易云的习惯四舍五入：1万+、10万+、1亿+。 */
+private fun formatCount(n: Int): String = when {
+    n >= 100_000_000 -> "${(n + 50_000_000) / 100_000_000}亿+"
+    n >= 10_000 -> "${(n + 5_000) / 10_000}万+"
+    n >= 1_000 -> "999+"
+    n > 0 -> "$n"
+    else -> ""
+}
+
+
+/** 自绘进度条：只有一条圆角轨道，没有滑块和竖线；点击/拖动都能跳转。 */
+@Composable
+private fun SeekBar(
+    positionMs: () -> Long,
+    durationMs: Long,
+    modifier: Modifier = Modifier,
+    onSeek: (Long) -> Unit,
+) {
+    val total = durationMs.coerceAtLeast(1L)
+    val fraction = (positionMs().toFloat() / total).coerceIn(0f, 1f)
+    var widthPx by remember { mutableFloatStateOf(0f) }
+    fun seekAt(x: Float) {
+        if (widthPx <= 0f) return
+        onSeek((x / widthPx * total).toLong().coerceIn(0L, total))
+    }
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(22.dp)
+            .onSizeChanged { widthPx = it.width.toFloat() }
+            .pointerInput(total) {
+                detectTapGestures { seekAt(it.x) }
+            }
+            .pointerInput(total) {
+                detectHorizontalDragGestures(
+                    onDragStart = { seekAt(it.x) },
+                    onHorizontalDrag = { change, _ -> seekAt(change.position.x) }
+                )
+            }
+    ) {
+        val barHeight = 6.dp.toPx()
+        val top = (size.height - barHeight) / 2f
+        val radius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f)
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.22f),
+            topLeft = Offset(0f, top),
+            size = androidx.compose.ui.geometry.Size(size.width, barHeight),
+            cornerRadius = radius
+        )
+        drawRoundRect(
+            color = Color.White.copy(alpha = 0.92f),
+            topLeft = Offset(0f, top),
+            size = androidx.compose.ui.geometry.Size(size.width * fraction, barHeight),
+            cornerRadius = radius
+        )
+    }
+}
+
+
+/** 进度时间单独成组件：只有这一小块随进度重组，播放页主体不跟着动。 */
+@Composable
+private fun TimeRow(state: AppState, showLoading: Boolean) {
+    // 加载提示贴进度条正下方居中，叠在时间行里，不额外占一排
+    Box(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(state.positionMs.asClock(), fontSize = 10.sp, color = Color.White.copy(alpha = 0.62f))
+            Spacer(Modifier.weight(1f))
+            Text(state.durationMs.asClock(), fontSize = 10.sp, color = Color.White.copy(alpha = 0.62f))
+        }
+        if (showLoading) {
+            Text(
+                "正在从音源加载…",
+                fontSize = 9.sp,
+                color = Color.White.copy(alpha = 0.55f),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .offset(y = (-2).dp)
+            )
+        }
+    }
+}
+
+
+/** 封面视图：左上角小封面 + 热门评论轮播（每 5 秒换一条）。 */
+@Composable
+private fun CoverCommentPage(
+    state: AppState,
+    onBack: () -> Unit,
+    coverSize: androidx.compose.ui.unit.Dp,
+    running: Boolean,
+) {
+    val track = state.current
+    val comments = state.coverComments
+    var index by remember(comments) { mutableIntStateOf(0) }
+    // 按评论长度自适应停留时间：短评 5 秒起，长评最多给到 20 秒
+    LaunchedEffect(index, comments.size, running) {
+        if (!running || comments.size <= 1) return@LaunchedEffect
+        val len = comments[index % comments.size].content.length
+        val wait = (5_000L + len * 160L).coerceAtMost(20_000L)
+        kotlinx.coroutines.delay(wait)
+        index = (index + 1) % comments.size
+    }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .clickable(onClick = onBack)
+    ) {
+        Box(Modifier.padding(start = 24.dp, top = 10.dp)) {
+            CoverImage(
+                url = track.coverUrl,
+                size = coverSize,
+                radius = 4.dp,
+                startColor = track.coverStart,
+                endColor = track.coverEnd,
+            )
+        }
+        Spacer(Modifier.height(34.dp))
+        if (comments.isNotEmpty()) {
+            Crossfade(targetState = index, animationSpec = tween(1600), label = "hotComment") { i ->
+                val item = comments[i % comments.size]
+                Column(Modifier.padding(horizontal = 28.dp)) {
+                    Text(
+                        buildAnnotatedString {
+                            withStyle(SpanStyle(fontSize = 30.sp)) { append("“") }
+                            append(item.content)
+                            withStyle(SpanStyle(fontSize = 30.sp)) { append("”") }
+                        },
+                        fontSize = 19.sp,
+                        lineHeight = 32.sp,
+                        color = Color.White
+                    )
+                    Spacer(Modifier.height(16.dp))
+                    Text(
+                        "来自${item.nickname}的评论",
+                        fontSize = 12.sp,
+                        color = Color.White.copy(alpha = 0.6f)
+                    )
+                }
+            }
+        } else {
+            Text(
+                "还没有评论",
+                fontSize = 13.sp,
+                color = Color.White.copy(alpha = 0.45f),
+                modifier = Modifier.padding(horizontal = 28.dp)
+            )
+        }
+    }
+}
+
+
+/** 按自动跟随停靠的锚点（中线再往上约一行）判断用户停在哪一句。 */
+private fun lineAtAnchor(state: LazyListState): Int {
+    val info = state.layoutInfo
+    if (info.visibleItemsInfo.isEmpty()) return -1
+    val avg = info.visibleItemsInfo.map { it.size }.average().toInt().coerceAtLeast(1)
+    val anchor = (info.viewportStartOffset + info.viewportEndOffset) / 2 - avg
+    return info.visibleItemsInfo
+        .minByOrNull { kotlin.math.abs((it.offset + it.size / 2) - anchor) }
+        ?.index ?: -1
 }
