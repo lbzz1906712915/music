@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +33,7 @@ import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.common.CoverImage
 import com.lbzz.music.ui.common.GlassBackdrop
+import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.theme.AppColor
 
 /** 专辑详情页：封面信息 + 整张曲目，点任意一首就从这张专辑开始播。 */
@@ -50,18 +50,9 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .padding(start = 8.dp, end = 16.dp),
+                .padding(start = 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.KeyboardArrowLeft, "返回", Modifier.size(26.dp), tint = Color.White)
-            }
-            Spacer(Modifier.width(4.dp))
             Text(
                 "专辑",
                 fontSize = 17.sp,
@@ -153,7 +144,7 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(track.durationMs.asClock(), fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
+                    TrackMenuButton(onInsertNext = { state.playNextTrack(track) })
                 }
             }
         }

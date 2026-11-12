@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 图标底色：纯白，只留三根渐变波形条 -->
+    <color name="ic_launcher_background">#FFFFFF</color>
+</resources>

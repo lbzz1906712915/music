@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,6 +31,7 @@ import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.common.GlassBackdrop
+import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.theme.AppColor
 
 /** 每日推荐列表：按当天算好的顺序展示，点任意一首就从这里开始播。 */
@@ -48,17 +48,9 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .padding(start = 8.dp, end = 16.dp),
+                .padding(start = 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Filled.KeyboardArrowLeft, "返回", Modifier.size(26.dp), tint = Color.White)
-            }
             Text(
                 "每日推荐",
                 fontSize = 17.sp,
@@ -133,7 +125,7 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Text(track.durationMs.asClock(), fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
+                    TrackMenuButton(onInsertNext = { state.playNextTrack(track) })
                 }
             }
         }

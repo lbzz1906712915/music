@@ -31,6 +31,28 @@ object SearchApi {
         return list
     }
 
+    /**
+     * 站外榜条目反查：按「歌名 + 艺人」搜网易云，挑最贴的那首。
+     * 用 cloudsearch 而不是 search/get/web：web 端点连打会回 405 限流，
+     * cloudsearch 实测连续 25 次请求全部正常返回。
+     */
+    fun searchExternal(title: String, artist: String): Track? {
+        val clean = ExternalChartApi.stripFeat(title).ifBlank { title }
+        val keyword = listOf(clean, artist).filter { it.isNotBlank() }.joinToString(" ")
+        if (keyword.isBlank()) return null
+        val q = URLEncoder.encode(keyword, "UTF-8")
+        val body = getForMatch("https://music.163.com/api/cloudsearch/pc?s=$q&type=1&limit=10&offset=0")
+            ?: return null
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
+        val songs = root.optJSONObject("result")?.optJSONArray("songs") ?: return null
+        val list = ArrayList<Track>(songs.length())
+        for (i in 0 until songs.length()) {
+            val s = songs.optJSONObject(i) ?: continue
+            toTrack(s)?.let { list.add(it) }
+        }
+        return ExternalChartApi.matchTrack(title, artist, list)
+    }
+
     /** 搜索结果里没有封面地址（只有 picId，拼不出 URL），用 song/detail 批量补一次。 */
     fun covers(ids: List<String>): Map<String, String> {
         val clean = ids.filter { it.isNotBlank() }.distinct()
@@ -139,38 +161,89 @@ object SearchApi {
         )
     }
 
-    /** 网易云官方榜单：固定取飙升/新歌/原创/热歌四个，歌单 id 长期有效。 */
+    /**
+     * 榜单白名单：网易云官方四榜 + 网易云收录的国际权威榜。
+     * toplist 接口会返回几十个分组榜（精选/曲风/全球/语种/特色、车友榜等），
+     * 权威性差且噪音大，一律不取，只按白名单 id 取。
+     *
+     * 国际榜只取有统计机构背书的四个：美国 Billboard、日本 Oricon、英国官方榜、法国 NRJ。
+     * 韩国 Circle、Billboard Japan、Apple/Spotify 编辑榜在网易云没有官方榜歌单，
+     * 只有第三方自建歌单，来源不可靠，不进白名单。
+     */
+    private val officialRankIds = listOf("19723756", "3779629", "2884035", "3778678")
     private val rankFallback = listOf(
         Triple("19723756", "飙升榜", "每天更新"),
         Triple("3779629", "新歌榜", "每天更新"),
         Triple("2884035", "原创榜", "每周更新"),
         Triple("3778678", "热歌榜", "每周更新"),
     )
+    private val intlRankIds = listOf("60198", "60131", "180106", "27135204")
+    private val intlRankFallback = listOf(
+        Triple("60198", "美国 Billboard 榜", "每周更新"),
+        Triple("60131", "日本 Oricon 榜", "每天更新"),
+        Triple("180106", "英国官方排行榜", "每周更新"),
+        Triple("27135204", "法国 NRJ 周榜", "每周更新"),
+    )
+
+    /**
+     * 站外榜：网易云没有官方歌单，只能直连官网/官方 RSS。
+     * 白名单只有这三个 id，接口层放行，其余一律不出现。
+     */
+    private val extRankIds = listOf("ext:circle", "ext:billboard_jp", "ext:apple_us")
+    private val extRankFallback = listOf(
+        Triple("ext:circle", "韩国 Circle 榜", "每周更新"),
+        Triple("ext:billboard_jp", "日本 Billboard Hot 100", "每周更新"),
+        Triple("ext:apple_us", "Apple Music 美国榜", "每天更新"),
+    )
+
+    /** 国际榜对应国家的国旗标识，渲染在条目前的标记位。 */
+    private val intlFlags = mapOf(
+        "60198" to "us",
+        "60131" to "jp",
+        "180106" to "gb",
+        "27135204" to "fr",
+        "ext:circle" to "kr",
+        "ext:billboard_jp" to "jp",
+        "ext:apple_us" to "us",
+    )
 
     fun rankings(): List<RankItem> {
         val body = get("https://music.163.com/api/toplist")
         val list = runCatching { body?.let { JSONObject(it).optJSONArray("list") } }.getOrNull()
-        if (list == null) {
-            return rankFallback.map { (id, name, note) ->
-                RankItem(id = id, name = name, coverUrl = "", note = note)
+        val remote = HashMap<String, JSONObject>()
+        if (list != null) {
+            for (i in 0 until list.length()) {
+                val o = list.optJSONObject(i) ?: continue
+                val id = o.optString("id")
+                if (id.isNotBlank()) remote[id] = o
             }
         }
-        val out = ArrayList<RankItem>(list.length())
-        for (i in 0 until list.length()) {
-            val o = list.optJSONObject(i) ?: continue
-            val id = o.optString("id")
-            val name = o.optString("name")
-            if (id.isBlank() || name.isBlank()) continue
-            out.add(
+        fun build(ids: List<String>, fallback: List<Triple<String, String, String>>, group: String) =
+            ids.map { id ->
+                val o = remote[id]
+                val fb = fallback.first { it.first == id }
                 RankItem(
                     id = id,
-                    name = name,
-                    coverUrl = coverUrl(o.optString("coverImgUrl"), 300),
-                    note = o.optString("updateFrequency").orEmpty().ifBlank { "榜单" },
+                    name = fb.second,
+                    coverUrl = coverUrl(o?.optString("coverImgUrl").orEmpty(), 300),
+                    note = fb.third,
+                    group = group,
+                    flag = intlFlags[id].orEmpty(),
                 )
-            )
-        }
-        return out
+            }
+        return build(officialRankIds, rankFallback, "网易榜") +
+            build(intlRankIds, intlRankFallback, "国际榜") +
+            extRankIds.map { id ->
+                val fb = extRankFallback.first { it.first == id }
+                RankItem(
+                    id = id,
+                    name = fb.second,
+                    coverUrl = "",
+                    note = fb.third,
+                    group = "站外榜",
+                    flag = intlFlags[id].orEmpty(),
+                )
+            }
     }
 
     /**
@@ -371,6 +444,22 @@ object SearchApi {
         return null
     }
 
+    /**
+     * 站外榜反查专用请求：不走 [get] 的 405 冷却。
+     * cloudsearch 端点不返回 code 字段，连打正常（实测 25/25），限流压力也比 web 端点低。
+     */
+    private fun getForMatch(url: String): String? {
+        synchronized(matchLock) {
+            val wait = 120L - (System.currentTimeMillis() - lastMatchAt)
+            if (wait > 0) Thread.sleep(wait)
+            lastMatchAt = System.currentTimeMillis()
+        }
+        return requestOnce(url)
+    }
+
+    private val matchLock = Any()
+    private var lastMatchAt = 0L
+
     private fun throttle() {
         synchronized(throttleLock) {
             val wait = 400L - (System.currentTimeMillis() - lastRequestAt)
@@ -561,6 +650,47 @@ object SearchApi {
         val (status, body, _) = postForm("https://music.163.com/api/feedback/weblog", form)
         return status in 200..299 && body?.contains("\"code\":200") == true
     }
+
+    /**
+     * 歌曲红心数（收藏数）：走 eapi 接口，需要登录 Cookie，AES 加密参数。
+     * 拿不到就返回 0，界面上不显示，不影响其它信息。
+     */
+    fun likeCount(songId: String): Int {
+        if (cookie.isBlank() || songId.isBlank()) return 0
+        val csrfValue = Regex("__csrf=([^;]+)").find(cookie)?.groupValues?.get(1).orEmpty()
+        val header = JSONObject()
+            .put("osver", "12")
+            .put("deviceId", deviceId.ifBlank { "0" })
+            .put("appver", "9.1.20")
+            .put("versioncode", "140")
+            .put("mobilename", "music")
+            .put("buildver", "1")
+            .put("resolution", "1920x1080")
+            .put("__csrf", csrfValue)
+            .put("os", "android")
+            .put("channel", "netease")
+            .put("requestId", "")
+        val payload = JSONObject()
+            .put("songid", songId.toLongOrNull() ?: return 0)
+            .put("header", header)
+            .toString()
+        val params = eapiEncrypt(payload)
+        val (status, body, _) = postForm(
+            "https://interface3.music.163.com/eapi/song/red/count",
+            "params=$params"
+        )
+        if (status !in 200..299 || body.isNullOrBlank()) return 0
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return 0
+        return root.optJSONObject("data")?.optInt("count", 0) ?: root.optInt("count", 0)
+    }
+
+    /** eapi 加密：AES-128-ECB + 固定密钥，输出大写十六进制。 */
+    private fun eapiEncrypt(text: String): String = runCatching {
+        val cipher = javax.crypto.Cipher.getInstance("AES/ECB/PKCS5Padding")
+        val key = javax.crypto.spec.SecretKeySpec("e82ckenh8dichen8".toByteArray(), "AES")
+        cipher.init(javax.crypto.Cipher.ENCRYPT_MODE, key)
+        cipher.doFinal(text.toByteArray()).joinToString("") { "%02X".format(it) }
+    }.getOrDefault("")
 
     /** 我的每日推荐（需要登录 Cookie）。 */
     fun dailyRecommend(limit: Int = 30): List<Track> {

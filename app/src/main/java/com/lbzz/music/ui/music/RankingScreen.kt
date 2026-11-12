@@ -1,6 +1,5 @@
 package com.lbzz.music.ui.music
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,16 +14,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.KeyboardArrowLeft
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -34,6 +30,7 @@ import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.CoverArt
 import com.lbzz.music.ui.common.CoverImage
 import com.lbzz.music.ui.common.GlassBackdrop
+import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.theme.AppColor
 
 /** 榜单详情：网易云官方榜单整张拉下来，点哪首播哪首。 */
@@ -48,22 +45,9 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(52.dp)
-                .padding(start = 8.dp, end = 16.dp),
+                .padding(start = 16.dp, end = 16.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clickable(onClick = onClose),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Filled.KeyboardArrowLeft,
-                    "返回",
-                    Modifier.size(26.dp),
-                    tint = Color.White
-                )
-            }
             Text(
                 state.rankTitle.ifBlank { "排行榜" },
                 fontSize = 18.sp,
@@ -81,19 +65,6 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
                 )
             }
             Spacer(Modifier.weight(1f))
-            if (state.rankTracks.isNotEmpty()) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(AppColor.Accent)
-                        .clickable {
-                            state.playFromList(state.rankTracks, state.rankTracks.first(), state.rankTitle)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                ) {
-                    Text("播放全部", fontSize = 11.sp, color = Color.White)
-                }
-            }
         }
 
         if (state.rankLoading) {
@@ -140,7 +111,7 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(track.durationMs.asClock(), fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
+                        TrackMenuButton(onInsertNext = { state.playNextTrack(track) })
                     }
                 }
             }

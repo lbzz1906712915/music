@@ -89,9 +89,15 @@ fun GlassBottomSheet(
             ),
         ) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+                // 平板上面板只占一半宽度并居中，不再整屏宽向上滑
+                val isTablet =
+                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
                 Box(
                     Modifier
-                        .fillMaxWidth()
+                        .then(
+                            if (isTablet) Modifier.fillMaxWidth(0.5f)
+                            else Modifier.fillMaxWidth()
+                        )
                         .fillMaxHeight(heightFraction)
                         .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
                     content = content

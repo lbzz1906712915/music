@@ -16,6 +16,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.lbzz.music.playback.PlayerHolder
+import com.lbzz.music.playback.TuningController
 import com.lbzz.music.ui.common.configureCoverCache
 import com.lbzz.music.ui.common.deleteCoverCache
 import com.lbzz.music.source.LxEngine
@@ -74,6 +75,37 @@ class AppState(private val context: Context) {
     /** 歌词翻译开关：默认开，切换后记住。 */
     var lyricTranslation by mutableStateOf(prefs.getBoolean("lyric_translation", true))
         private set
+
+    /** 打开 App 时自动播放：默认开；关掉后只恢复上次曲目和进度，不自己出声。 */
+    var autoPlayOnOpen by mutableStateOf(prefs.getBoolean("auto_play_on_open", true))
+        private set
+
+    fun changeAutoPlayOnOpen(value: Boolean) {
+        autoPlayOnOpen = value
+        prefs.edit().putBoolean("auto_play_on_open", value).apply()
+    }
+
+    /** 全 App 字号倍率（设置里调，存缓存）。 */
+    var fontScale by mutableStateOf(
+        prefs.getFloat("font_scale", 1f).coerceIn(0.8f, 1.4f)
+    )
+        private set
+
+    fun chooseFontScale(value: Float) {
+        fontScale = value.coerceIn(0.8f, 1.4f)
+        prefs.edit().putFloat("font_scale", fontScale).apply()
+    }
+
+    /** 歌词字号倍率，叠加在全局字号之上（设置里调，存缓存）。 */
+    var lyricFontScale by mutableStateOf(
+        prefs.getFloat("lyric_font_scale", 1f).coerceIn(0.8f, 1.6f)
+    )
+        private set
+
+    fun chooseLyricFontScale(value: Float) {
+        lyricFontScale = value.coerceIn(0.8f, 1.6f)
+        prefs.edit().putFloat("lyric_font_scale", lyricFontScale).apply()
+    }
 
     fun toggleLyricTranslation() {
         lyricTranslation = !lyricTranslation
@@ -169,6 +201,22 @@ class AppState(private val context: Context) {
         private set
     var playing by mutableStateOf(false)
         private set
+
+    /** 用户想不想放：加载中点了暂停就记成 false，等地址解析完也不自动出声。 */
+    private var playIntent = prefs.getBoolean("play_intent", true)
+
+    private fun setPlayIntent(value: Boolean) {
+        playIntent = value
+        prefs.edit().putBoolean("play_intent", value).apply()
+    }
+
+    /** 恢复会话时只准备不出声：运行态改成暂停，但不动上次存下的播放意图。 */
+    private fun holdPaused(savedIntent: Boolean) {
+        playIntent = false
+        playing = false
+        prefs.edit().putBoolean("play_intent", savedIntent).apply()
+        runCatching { player.pause() }
+    }
     var positionMs by mutableLongStateOf(0L)
         private set
     var playerDurationMs by mutableLongStateOf(0L)
@@ -200,6 +248,10 @@ class AppState(private val context: Context) {
         private set
 
     /** 播放页评论图标上的数量（万+/亿+ 由界面格式化）。 */
+    /** 当前歌曲的红心（收藏）数，登录后才有，拿不到就是 0。 */
+    var songLikeCount by mutableStateOf(0)
+        private set
+
     var commentBadge by mutableStateOf(0)
         private set
 
@@ -364,7 +416,13 @@ class AppState(private val context: Context) {
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
-                playing = isPlaying
+                if (isPlaying) {
+                    playing = true
+                    setPlayIntent(true)
+                } else if (playJob?.isActive != true) {
+                    // 加载还没结束时不把“等待起播”的意图清掉，按钮保持暂停态
+                    playing = false
+                }
             }
 
             override fun onAudioSessionIdChanged(audioSessionId: Int) {
@@ -973,6 +1031,31 @@ class AppState(private val context: Context) {
     }
 
     fun play(track: Track, startAtMs: Long = 0L) {
+        // 站外榜条目只有歌名+艺人，先反查网易云 songId，拿到才交给现有音源解析。
+        if (track.songId.isBlank() && track.id.startsWith("ext:")) {
+            resolving = true
+            scope.launch {
+                val hit = withContext(Dispatchers.IO) {
+                    runCatching { SearchApi.searchExternal(track.title, track.artist) }.getOrNull()
+                }
+                resolving = false
+                if (hit == null) {
+                    showToast("网易云没有这首歌的版权")
+                    return@launch
+                }
+                val merged = hit.copy(
+                    id = track.id,
+                    sourceName = track.sourceName,
+                    coverUrl = hit.coverUrl.ifBlank { track.coverUrl },
+                )
+                known[merged.id] = merged
+                rankTracks = rankTracks.map { if (it.id == merged.id) merged else it }
+                queue = queue.map { if (it.id == merged.id) merged else it }
+                playOrder = playOrder.map { if (it.id == merged.id) merged else it }
+                play(merged, startAtMs)
+            }
+            return
+        }
         known[track.id] = track
         prefs.edit().putString("last_track", track.id).apply()
         if (queue.none { it.id == track.id }) queue = tracks
@@ -990,6 +1073,7 @@ class AppState(private val context: Context) {
         playerDurationMs = track.durationMs
         lyrics = track.lyrics
         commentBadge = 0
+        songLikeCount = 0
         coverComments = emptyList()
         coverCommentsFor = ""
         failedSources = mutableSetOf()
@@ -1007,12 +1091,22 @@ class AppState(private val context: Context) {
             }
         }
         playing = true
+        setPlayIntent(true)
         playJob?.cancel()
         playJob = scope.launch {
             loadLyric(track)
             resolveAndPlay(track)
         }
+        scope.launch { loadLikeCount(track) }
         addRecent(track)
+    }
+
+    private suspend fun loadLikeCount(track: Track) {
+        if (track.songId.isBlank() || SearchApi.cookie.isBlank()) return
+        val count = withContext(Dispatchers.IO) {
+            runCatching { SearchApi.likeCount(track.songId) }.getOrDefault(0)
+        }
+        if (currentTrack?.id == track.id) songLikeCount = count
     }
 
     private suspend fun loadLyric(track: Track) {
@@ -1121,47 +1215,35 @@ class AppState(private val context: Context) {
         }
     }
 
-    /** 320k 优先，源码没声明就退 128k，都不声明就用脚本给的第一个。 */
-    private var equalizer: android.media.audiofx.Equalizer? = null
-    private var audioSessionId = 0
-
     /** 音频会话一变就换挂一个均衡器；预设只是改各频段增益，切歌不重建。 */
     private fun attachTuning(sessionId: Int) {
-        if (sessionId <= 0 || sessionId == android.media.audiofx.AudioEffect.ERROR) return
-        if (sessionId == audioSessionId && equalizer != null) {
-            applyTuning()
+        if (tuningPreset == TuningPreset.ORIGINAL) {
+            TuningController.release()
             return
         }
-        audioSessionId = sessionId
-        runCatching { equalizer?.release() }
-        equalizer = runCatching {
-            android.media.audiofx.Equalizer(0, sessionId).apply { enabled = true }
-        }.getOrNull()
-        applyTuning()
+        TuningController.apply(sessionId, ::tuningGain)
     }
 
     private fun applyTuning() {
-        val eq = equalizer ?: return
-        runCatching {
-            val range = eq.bandLevelRange
-            for (b in 0 until eq.numberOfBands.toInt()) {
-                val band = b.toShort()
-                val freq = eq.getCenterFreq(band) / 1000
-                val gainMb = when (tuningPreset) {
-                    TuningPreset.ORIGINAL -> 0
-                    TuningPreset.VOCAL -> when {
-                        freq < 250 -> -500
-                        freq in 800..4000 -> 400
-                        else -> 0
-                    }
-                    TuningPreset.BASS -> when {
-                        freq < 250 -> 700
-                        freq > 6000 -> -200
-                        else -> 0
-                    }
-                }
-                eq.setBandLevel(band, gainMb.coerceIn(range[0].toInt(), range[1].toInt()).toShort())
-            }
+        if (tuningPreset == TuningPreset.ORIGINAL) {
+            TuningController.release()
+        } else {
+            attachTuning(player.audioSessionId)
+        }
+    }
+
+    /** 各调音档位在某个频点（kHz）上的增益，单位毫贝。 */
+    private fun tuningGain(freq: Int): Int = when (tuningPreset) {
+        TuningPreset.ORIGINAL -> 0
+        TuningPreset.VOCAL -> when {
+            freq < 250 -> -500
+            freq in 800..4000 -> 400
+            else -> 0
+        }
+        TuningPreset.BASS -> when {
+            freq < 250 -> 700
+            freq > 6000 -> -200
+            else -> 0
         }
     }
 
@@ -1179,9 +1261,11 @@ class AppState(private val context: Context) {
         PlayerHolder.startService(context)
         val item = mediaItem(Uri.parse(url), track)
         player.stop()
+        // 先落下播放意图再 prepare，避免暂停状态下 prepare 抢先起播一下
+        player.playWhenReady = playIntent
         player.setMediaSource(plainSourceFactory.createMediaSource(item), true)
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = playIntent
         positionMs = 0L
     }
 
@@ -1199,15 +1283,8 @@ class AppState(private val context: Context) {
 
     /** 通知栏的播放/暂停：没准备好就从当前歌重新解析。 */
     private fun togglePlayOrResume() {
-        val track = currentTrack
-        if (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0) {
-            track?.let {
-                playJob?.cancel()
-                playJob = scope.launch { resolveAndPlay(it) }
-            }
-            return
-        }
-        if (player.isPlaying) player.pause() else player.play()
+        // 通知栏/锁屏和界面用同一套播放意图，避免一边暂停、另一边又自己起播
+        togglePlay()
     }
 
     private fun playLocal(file: File, track: Track) {
@@ -1215,9 +1292,10 @@ class AppState(private val context: Context) {
         PlayerHolder.startService(context)
         val item = mediaItem(Uri.fromFile(file), track)
         player.stop()
+        player.playWhenReady = playIntent
         player.setMediaSource(plainSourceFactory.createMediaSource(item), true)
         player.prepare()
-        player.playWhenReady = true
+        player.playWhenReady = playIntent
         positionMs = 0L
         scope.launch(Dispatchers.IO) { offline.touch(track.id) }
     }
@@ -1284,12 +1362,23 @@ class AppState(private val context: Context) {
             tracks.firstOrNull()?.let { play(it) }
             return
         }
-        if (player.playbackState == Player.STATE_IDLE || player.mediaItemCount == 0) {
-            playJob?.cancel()
-            playJob = scope.launch { resolveAndPlay(track) }
+        if (!playIntent) {
+            // 想放：有媒资就直接续播，没有就重新解析
+            setPlayIntent(true)
+            playing = true
+            if (player.mediaItemCount > 0 && player.playbackState != Player.STATE_IDLE) {
+                player.play()
+            } else {
+                playJob?.cancel()
+                playJob = scope.launch { resolveAndPlay(track) }
+            }
             return
         }
-        if (player.isPlaying) player.pause() else player.play()
+        // 想放的时候点一下就是暂停：解析中、缓冲中、已经出声都同一个口径。
+        // 解析继续进行，但准备完读到 playIntent=false 就不会自己响。
+        setPlayIntent(false)
+        playing = false
+        runCatching { player.pause() }
     }
 
     /** 当前播放队列：搜索列表或榜单列表，next/prev 跟着它走。 */
@@ -1311,6 +1400,7 @@ class AppState(private val context: Context) {
                 currentTrack = track
                 lyrics = track.lyrics
                 playing = live.isPlaying
+                setPlayIntent(live.isPlaying)
                 positionMs = live.currentPosition.coerceAtLeast(0L)
                 playerDurationMs = if (live.duration > 0) live.duration else track.durationMs
                 lastQuality = null
@@ -1327,6 +1417,7 @@ class AppState(private val context: Context) {
             }
         }
         if (restoreLastSession()) return
+        if (!autoPlayOnOpen) return
         val seed = tracks.ifEmpty { likedTracks }
         if (seed.isNotEmpty()) playIn(seed, seed.first())
     }
@@ -1373,8 +1464,13 @@ class AppState(private val context: Context) {
         val track = known[id] ?: likedLibrary[id] ?: savedOrder.firstOrNull { it.id == id } ?: return false
         val lastPos = prefs.getLong("last_pos", 0L).coerceAtLeast(0L)
         queueTitle = prefs.getString("queue_title", "").orEmpty()
+        // 开关说了算：开着就自动出声，关着就只恢复曲目和进度、不出声。
+        // 上次是不是暂停不再干扰，免得开关形同虚设。
+        val wantPlay = autoPlayOnOpen
+        val savedIntent = playIntent
         playIn(savedOrder.ifEmpty { listOf(track) }, track, lastPos)
         if (savedOrder.isNotEmpty()) playOrder = savedOrder
+        if (!wantPlay) holdPaused(savedIntent)
         return true
     }
 
@@ -1697,6 +1793,10 @@ class AppState(private val context: Context) {
         rankCover = item.coverUrl
         rankTracks = emptyList()
         rankLoading = true
+        if (ExternalChartApi.isExternal(item.id)) {
+            openExternalRanking(item)
+            return
+        }
         scope.launch {
             val (name, list) = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.playlist(item.id) }.getOrDefault("" to emptyList())
@@ -1705,6 +1805,38 @@ class AppState(private val context: Context) {
             if (name.isNotBlank()) rankTitle = name
             rankTracks = list
             list.forEach { known[it.id] = it }
+            rankLoading = false
+        }
+    }
+
+    /**
+     * 站外榜：官网只给「歌名 + 艺人」，没有网易云 songId。
+     * 这里先按榜位把条目摆出来（可点），播放时再按歌名艺人反查网易云 songId，
+     * 反查不到就如实提示，不静默跳过。
+     */
+    private fun openExternalRanking(item: RankItem) {
+        scope.launch {
+            val entries = withContext(Dispatchers.IO) {
+                runCatching { ExternalChartApi.fetch(item.id, 50) }.getOrDefault(emptyList())
+            }
+            if (!showRanking || rankTitle != item.name) return@launch
+            val tracks = entries.map { e ->
+                val id = "${item.id}:${e.rank}"
+                Track(
+                    id = id,
+                    title = e.title,
+                    artist = e.artist,
+                    album = "",
+                    durationMs = 0L,
+                    coverStart = Art.gradient(id).first,
+                    coverEnd = Art.gradient(id).second,
+                    sourceName = item.name,
+                    songId = "",
+                    platform = "wy",
+                    coverUrl = e.coverUrl,
+                )
+            }
+            rankTracks = tracks
             rankLoading = false
         }
     }
@@ -1925,8 +2057,8 @@ class AppState(private val context: Context) {
     fun release() {
         saveSession()
         scope.cancel()
-        runCatching { equalizer?.release() }
-        equalizer = null
+        // 均衡器是进程级的，绑定在播放器 audio session 上；界面销毁不释放，
+        // 否则重建时重新挂载会让声音跳一下。
         PlayerHolder.onPrev = null
         PlayerHolder.onNext = null
         PlayerHolder.onToggle = null

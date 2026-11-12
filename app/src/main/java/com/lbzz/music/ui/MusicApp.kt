@@ -1,6 +1,9 @@
 package com.lbzz.music.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.fadeIn
@@ -22,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,7 +48,6 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
@@ -53,6 +56,7 @@ import androidx.compose.material3.Text
 import com.lbzz.music.ui.common.AvatarImage
 import com.lbzz.music.ui.common.GlassBackdrop
 import com.lbzz.music.ui.common.GlassBottomSheet
+import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.PaletteBackground
 import com.lbzz.music.ui.common.coverPalette
 import androidx.compose.runtime.produceState
@@ -87,6 +91,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,6 +111,7 @@ import com.lbzz.music.ui.music.ChartsScreen
 import com.lbzz.music.ui.music.DailyScreen
 import com.lbzz.music.ui.music.MusicPage
 import com.lbzz.music.ui.music.RankingScreen
+import com.lbzz.music.ui.player.QueueSheet
 import com.lbzz.music.ui.player.PlayerScreen
 import com.lbzz.music.ui.settings.SettingsScreen
 import com.lbzz.music.ui.source.SourcePage
@@ -118,6 +124,8 @@ import kotlinx.coroutines.launch
 fun MusicApp() {
     val context = LocalContext.current
     val state = remember { AppState(context) }
+    // 平板（宽 ≥ 600dp）不显示底栏，直接左右滑动切换播放页和发现页
+    val isTablet = LocalConfiguration.current.screenWidthDp >= 600
     val pagerState = rememberPagerState(pageCount = { 2 })
     val scope = rememberCoroutineScope()
 
@@ -150,7 +158,16 @@ fun MusicApp() {
     BackHandler(enabled = state.showRanking && !state.showAlbum) { state.closeRanking() }
     BackHandler(enabled = state.showSettings && !state.showRanking) { state.closeSettings() }
     BackHandler(enabled = state.showPlayer && !state.showSettings && !state.showRanking) { state.closePlayer() }
+    BackHandler(enabled = state.showQueue) { state.closeQueue() }
 
+    // 全 App 字号：用字体倍率缩放所有 sp 文本，设置里可调
+    val baseDensity = LocalDensity.current
+    CompositionLocalProvider(
+        LocalDensity provides Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * state.fontScale
+        )
+    ) {
     Box(
         Modifier
             .fillMaxSize()
@@ -170,7 +187,7 @@ fun MusicApp() {
         Scaffold(
             containerColor = Color.Transparent,
             bottomBar = {
-                Column(
+                if (!isTablet) Column(
                     Modifier
                         .navigationBarsPadding()
                         .background(Color(0xFF0B0B0F).copy(alpha = 0.72f))
@@ -247,6 +264,14 @@ fun MusicApp() {
             }
         }
 
+        // 播放列表挂在根层：播放页、发现页（迷你条）点开都是同一个抽屉
+        GlassBottomSheet(
+            visible = state.showQueue,
+            onDismiss = { state.closeQueue() }
+        ) {
+            QueueSheet(state)
+        }
+
         // 设置和其他抽屉统一：从下往上滑出的半屏玻璃卡
         GlassBottomSheet(
             visible = state.showSettings,
@@ -306,6 +331,7 @@ fun MusicApp() {
             }
         }
 
+    }
     }
 }
 
@@ -554,7 +580,7 @@ private fun LikedSheetContent(state: AppState) {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Text(track.durationMs.asClock(), fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
+                        TrackMenuButton(onInsertNext = { state.playNextTrack(track) })
                         Spacer(Modifier.width(8.dp))
                         Box(
                             Modifier
@@ -668,21 +694,6 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("设置", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier
-                        .size(36.dp)
-                        .clip(CircleShape)
-                        .clickable { state.closeSettings() },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        Icons.Filled.KeyboardArrowRight,
-                        "收起",
-                        Modifier.size(24.dp),
-                        tint = Color.White.copy(alpha = 0.8f)
-                    )
-                }
             }
             LazyColumn(Modifier.fillMaxSize()) {
                 item {
@@ -691,6 +702,25 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
                 }
                 item { DrawerSection("调音") }
                 item { TuningSelector(state) }
+                item { DrawerSection("字体") }
+                item {
+                    FontScaleSelector(
+                        title = "字体大小",
+                        current = state.fontScale,
+                        options = FONT_OPTIONS,
+                        onPick = { state.chooseFontScale(it) }
+                    )
+                }
+                item {
+                    FontScaleSelector(
+                        title = "歌词字体大小",
+                        current = state.lyricFontScale,
+                        options = LYRIC_FONT_OPTIONS,
+                        onPick = { state.chooseLyricFontScale(it) }
+                    )
+                }
+                item { DrawerSection("播放") }
+                item { DrawerAutoPlayRow(state) }
                 item { DrawerSection("音源") }
                 items(state.sources) { source -> DrawerSourceRow(state, source) }
                 item { Spacer(Modifier.height(12.dp)) }
@@ -741,50 +771,104 @@ private fun TuningSelector(state: AppState) {
 }
 
 
+private val FONT_OPTIONS = listOf("小" to 0.9f, "标准" to 1f, "大" to 1.12f, "特大" to 1.25f)
+private val LYRIC_FONT_OPTIONS = listOf("小" to 0.85f, "标准" to 1f, "大" to 1.2f, "特大" to 1.4f)
+
+/** 字号选择：四档，和调音选择器同一套样式，选中即存。 */
+@Composable
+private fun FontScaleSelector(
+    title: String,
+    current: Float,
+    options: List<Pair<String, Float>>,
+    onPick: (Float) -> Unit,
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+    ) {
+        Text(
+            title,
+            fontSize = 12.sp,
+            color = Color.White.copy(alpha = 0.72f),
+            modifier = Modifier.padding(bottom = 6.dp)
+        )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White.copy(alpha = 0.06f))
+                .padding(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            options.forEach { (label, value) ->
+                val selected = kotlin.math.abs(current - value) < 0.001f
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(if (selected) AppColor.Accent else Color.Transparent)
+                        .clickable { onPick(value) }
+                        .padding(vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        label,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = if (selected) Color.White else Color.White.copy(alpha = 0.7f)
+                    )
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun DrawerSection(text: String) {
     Text(
         text,
-        fontSize = 11.sp,
-        color = Color.White.copy(alpha = 0.4f),
-        modifier = Modifier.padding(top = 14.dp, bottom = 8.dp)
+        fontSize = 12.sp,
+        color = Color.White.copy(alpha = 0.5f),
+        modifier = Modifier.padding(top = 12.dp, bottom = 6.dp)
     )
 }
 
 @Composable
 private fun DrawerSourceRow(state: AppState, source: AudioSource) {
     val scope = rememberCoroutineScope()
+    val status = when {
+        source.testing -> "测试中"
+        source.testResult == true -> "可用"
+        source.testResult == false -> "不可用"
+        else -> "未测试"
+    }
     Row(
         Modifier
             .fillMaxWidth()
-            .height(46.dp),
+            .heightIn(min = 44.dp)
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(Modifier.weight(1f)) {
+        // 名称 + 测试状态同一行，不再有第二行说明，字号放大也不会被截断
+        Row(
+            Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
             Text(
                 source.name,
                 fontSize = 13.sp,
                 color = Color.White,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
             )
+            Spacer(Modifier.width(6.dp))
             Text(
-                buildString {
-                    append(source.platforms.joinToString("/"))
-                    append(" · ")
-                    append(
-                        when {
-                            source.testing -> "测试中"
-                            source.testResult == true -> "可用"
-                            source.testResult == false -> "不可用"
-                            else -> "未测试"
-                        }
-                    )
-                },
+                status,
                 fontSize = 10.sp,
-                color = Color.White.copy(alpha = 0.42f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                color = if (source.testing) AppColor.Accent else Color.White.copy(alpha = 0.42f),
+                maxLines = 1
             )
         }
         Text(
@@ -808,6 +892,45 @@ private fun DrawerSourceRow(state: AppState, source: AudioSource) {
             Switch(
                 checked = source.enabled,
                 onCheckedChange = { state.toggleSource(source.id) },
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = AppColor.Accent,
+                    uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
+                    uncheckedTrackColor = Color.White.copy(alpha = 0.15f)
+                )
+            )
+        }
+    }
+}
+
+@Composable
+private fun DrawerAutoPlayRow(state: AppState) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text("打开软件自动播放", fontSize = 13.sp, color = Color.White)
+            Text(
+                "关掉后进软件只恢复上次曲目，不自己出声",
+                fontSize = 10.sp,
+                color = Color.White.copy(alpha = 0.4f),
+                modifier = Modifier.padding(top = 2.dp)
+            )
+        }
+        Box(
+            Modifier.graphicsLayer {
+                scaleX = 0.8f
+                scaleY = 0.8f
+            }
+        ) {
+            Switch(
+                checked = state.autoPlayOnOpen,
+                onCheckedChange = { state.changeAutoPlayOnOpen(it) },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = AppColor.Accent,

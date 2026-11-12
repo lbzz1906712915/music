@@ -16,12 +16,14 @@ data class Track(
     val lyrics: List<LyricLine> = emptyList(),
 )
 
-/** 网易云排行榜：id 直接对应官方榜单歌单。 */
+/** 网易云排行榜：id 直接对应官方榜单歌单。group 用于分组展示（网易榜 / 国际榜）。 */
 data class RankItem(
     val id: String,
     val name: String,
     val coverUrl: String,
     val note: String,
+    val group: String = "网易榜",
+    val flag: String = "",
 )
 
 data class LyricLine(
