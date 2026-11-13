@@ -37,7 +37,7 @@ import com.lbzz.music.ui.common.GlassBackdrop
 import com.lbzz.music.ui.theme.AppColor
 
 /**
- * 榜单页：网易云官方四榜 + 国际权威榜（美国 Billboard、日本 Oricon、英国官方榜、法国 NRJ），
+ * 榜单页：网易榜（官方四榜＋中国趋势）＋国际榜（一个国家一个权威榜，前面挂国旗），
  * 按分组整行一条。
  */
 @Composable
@@ -115,6 +115,10 @@ internal fun flagDrawable(code: String): Int = when (code) {
     "gb" -> R.drawable.flag_gb
     "fr" -> R.drawable.flag_fr
     "kr" -> R.drawable.flag_kr
+    "es" -> R.drawable.flag_es
+    "ru" -> R.drawable.flag_ru
+    "vn" -> R.drawable.flag_vn
+    "th" -> R.drawable.flag_th
     else -> R.drawable.flag_us
 }
 
@@ -125,20 +129,25 @@ private fun flagByRankId(id: String): String = when (id) {
     "180106" -> "gb"
     "27135204" -> "fr"
     "ext:circle" -> "kr"
-    "ext:billboard_jp" -> "jp"
-    "ext:apple_us" -> "us"
+    "ext:apple_es" -> "es"
+    "6732051320" -> "ru"
+    "6732014811" -> "vn"
+    "7095271308" -> "th"
     else -> ""
 }
 
 /** 榜单名称 → 国家标识（最后一道兜底，防止又退回红色竖条）。 */
 private fun flagByName(name: String): String = when {
     name.contains("Oricon", true) -> "jp"
-    name.contains("Billboard Japan", true) -> "jp"
     name.contains("Circle", true) -> "kr"
+    name.contains("西班牙", true) -> "es"
+    name.contains("俄语", true) -> "ru"
+    name.contains("越南语", true) -> "vn"
+    name.contains("泰语", true) -> "th"
     name.contains("NRJ", true) -> "fr"
     name.contains("英国", true) || name.contains("UK", true) -> "gb"
     name.contains("Billboard", true) -> "us"
-    name.contains("美国", true) || name.contains("Apple Music", true) -> "us"
+    name.contains("美国", true) -> "us"
     else -> ""
 }
 

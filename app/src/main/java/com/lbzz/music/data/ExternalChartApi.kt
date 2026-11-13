@@ -9,7 +9,7 @@ import java.net.URLEncoder
 import java.text.Normalizer
 
 /**
- * 站外权威榜直连源：Circle（韩国）、Billboard Japan、Apple Music 官方 RSS。
+ * 站外权威榜直连源：Circle（韩国）、Apple Music 官方 RSS（西班牙）。
  *
  * 这些源只给「歌名 + 艺人」，没有网易云 songId。播放仍走站内现有 3 个 LX 音源：
  * 拿到歌名艺人后先在网易云搜一次，反查 songId，再交给音源解析地址。
@@ -22,8 +22,8 @@ object ExternalChartApi {
 
     private const val TAG = "ExtChart"
 
-    /** 站外榜单清单（接口层白名单，只有这三个 id 会被放行）。 */
-    val chartIds = listOf("ext:circle", "ext:billboard_jp", "ext:apple_us")
+    /** 站外榜单清单（接口层白名单，只有这几个 id 会被放行）。一个国家只留一个榜。 */
+    val chartIds = listOf("ext:circle", "ext:apple_es")
 
     fun isExternal(id: String): Boolean = id.startsWith("ext:")
 
@@ -77,19 +77,6 @@ object ExternalChartApi {
         }
     }
 
-    // ------------------------------------------------------- Billboard Japan
-
-    /** Billboard Japan Hot 100：单个表格，标题 musuc_title、艺人 artist_name。 */
-    fun billboardJapan(limit: Int = 50): List<Entry> {
-        val html = request("https://www.billboard-japan.com/charts/detail?a=hot100", referer = "")
-            ?: return emptyList()
-        val titles = tagTexts(html, "musuc_title")
-        val artists = tagTexts(html, "artist_name")
-        return titles.zip(artists).take(limit).mapIndexed { index, (t, a) ->
-            Entry(rank = index + 1, title = t, artist = a)
-        }
-    }
-
     // ---------------------------------------------------------- Apple Music
 
     /** Apple Music 官方 RSS（免 key），字段 name / artistName / artworkUrl100。 */
@@ -118,8 +105,7 @@ object ExternalChartApi {
         val started = System.currentTimeMillis()
         val list = when (chartId) {
             "ext:circle" -> circle(limit)
-            "ext:billboard_jp" -> billboardJapan(limit)
-            "ext:apple_us" -> apple("us", limit)
+            "ext:apple_es" -> apple("es", limit)
             else -> emptyList()
         }
         Log.i(
@@ -130,17 +116,6 @@ object ExternalChartApi {
     }
 
     // ---------------------------------------------------------------- 工具
-
-    private fun tagTexts(html: String, cls: String): List<String> {
-        val out = ArrayList<String>()
-        val re = Regex("<p\\s+class=\"$cls\"[^>]*>(.*?)</p>", RegexOption.DOT_MATCHES_ALL)
-        for (m in re.findAll(html)) {
-            val text = m.groupValues[1].replace(Regex("<[^>]+>"), " ")
-                .replace(Regex("\\s+"), " ").trim()
-            if (text.isNotBlank()) out.add(text)
-        }
-        return out
-    }
 
     /** 站外歌名常带 (feat. …) 后缀，匹配时先剥掉，命中率高得多。 */
     fun stripFeat(title: String): String =

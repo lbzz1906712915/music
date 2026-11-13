@@ -162,13 +162,13 @@ object SearchApi {
     }
 
     /**
-     * 榜单白名单：网易云官方四榜 + 网易云收录的国际权威榜。
+     * 榜单白名单：网易榜（官方四榜＋中国趋势两榜）＋国际榜（一个国家只留一个最权威的榜）。
      * toplist 接口会返回几十个分组榜（精选/曲风/全球/语种/特色、车友榜等），
      * 权威性差且噪音大，一律不取，只按白名单 id 取。
      *
-     * 国际榜只取有统计机构背书的四个：美国 Billboard、日本 Oricon、英国官方榜、法国 NRJ。
-     * 韩国 Circle、Billboard Japan、Apple/Spotify 编辑榜在网易云没有官方榜歌单，
-     * 只有第三方自建歌单，来源不可靠，不进白名单。
+     * 国际榜里同一国家不重复挂榜：日本已有 Oricon 就不挂 Billboard Japan/日语榜，
+     * 美国已有 Billboard 就不挂 Apple 美国，韩国有 Circle 就不挂韩语榜；
+     * 俄/越/泰没有对应国家榜，才用网易云官方语种榜补位。语种榜不再单列一组。
      */
     private val officialRankIds = listOf("19723756", "3779629", "2884035", "3778678")
     private val rankFallback = listOf(
@@ -186,25 +186,46 @@ object SearchApi {
     )
 
     /**
-     * 站外榜：网易云没有官方歌单，只能直连官网/官方 RSS。
-     * 白名单只有这三个 id，接口层放行，其余一律不出现。
+     * 中国趋势：网易云官方按小时/按天更新的站内热度榜，曲目直接带 songId，能直接播。
+     * 放在「网易榜」组里，排在官方四榜后面。
      */
-    private val extRankIds = listOf("ext:circle", "ext:billboard_jp", "ext:apple_us")
-    private val extRankFallback = listOf(
-        Triple("ext:circle", "韩国 Circle 榜", "每周更新"),
-        Triple("ext:billboard_jp", "日本 Billboard Hot 100", "每周更新"),
-        Triple("ext:apple_us", "Apple Music 美国榜", "每天更新"),
+    private val cnTrendRankIds = listOf("8246775932", "13372522766")
+    private val cnTrendFallback = listOf(
+        Triple("8246775932", "实时热度榜", "每小时更新"),
+        Triple("13372522766", "潮流风向榜", "每天更新"),
     )
 
-    /** 国际榜对应国家的国旗标识，渲染在条目前的标记位。 */
+    /**
+     * 站外榜：网易云没有官方歌单，只能直连官网/官方 RSS。
+     * 白名单只有这两个 id，接口层放行，其余一律不出现。
+     * 一个国家只留一个榜：日本已有 Oricon、美国已有 Billboard，所以不再挂
+     * Billboard Japan / Billboard Global 200 / Apple 美国，避免同批歌反复出现。
+     */
+    private val extRankIds = listOf("ext:circle", "ext:apple_es")
+    private val extRankFallback = listOf(
+        Triple("ext:circle", "韩国 Circle 榜", "每周更新"),
+        Triple("ext:apple_es", "Apple Music 西班牙榜", "每天更新"),
+    )
+
+    /** 补位语种榜：俄/越/泰在网易云没有对应国家榜，用官方语种榜顶上。日/韩已有国家榜，不重复挂。 */
+    private val langRankIds = listOf("6732051320", "6732014811", "7095271308")
+    private val langRankFallback = listOf(
+        Triple("6732051320", "网易云俄语榜", "每周四更新"),
+        Triple("6732014811", "网易云越南语榜", "每周四更新"),
+        Triple("7095271308", "网易云泰语榜", "每周四更新"),
+    )
+
+    /** 国家/地区榜对应标识，渲染在条目前的标记位（一个国家只出现一个榜）。 */
     private val intlFlags = mapOf(
         "60198" to "us",
         "60131" to "jp",
         "180106" to "gb",
         "27135204" to "fr",
         "ext:circle" to "kr",
-        "ext:billboard_jp" to "jp",
-        "ext:apple_us" to "us",
+        "ext:apple_es" to "es",
+        "6732051320" to "ru",
+        "6732014811" to "vn",
+        "7095271308" to "th",
     )
 
     fun rankings(): List<RankItem> {
@@ -231,7 +252,8 @@ object SearchApi {
                     flag = intlFlags[id].orEmpty(),
                 )
             }
-        return build(officialRankIds, rankFallback, "网易榜") +
+        // 国际榜一组承载所有国家/语种：一个国家只留一个最权威的榜，前面用国旗区分。
+        return build(officialRankIds + cnTrendRankIds, rankFallback + cnTrendFallback, "网易榜") +
             build(intlRankIds, intlRankFallback, "国际榜") +
             extRankIds.map { id ->
                 val fb = extRankFallback.first { it.first == id }
@@ -240,10 +262,11 @@ object SearchApi {
                     name = fb.second,
                     coverUrl = "",
                     note = fb.third,
-                    group = "站外榜",
+                    group = "国际榜",
                     flag = intlFlags[id].orEmpty(),
                 )
-            }
+            } +
+            build(langRankIds, langRankFallback, "国际榜")
     }
 
     /**
