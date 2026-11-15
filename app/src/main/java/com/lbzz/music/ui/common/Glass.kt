@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import com.lbzz.music.data.AppState
 
@@ -99,7 +100,14 @@ fun GlassBottomSheet(
                             else Modifier.fillMaxWidth()
                         )
                         .fillMaxHeight(heightFraction)
-                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp)),
+                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                        // 手势挡板：面板里没放控件的地方（标题、留白）不再把手势漏给下层，
+                        // 否则在抽屉上左右滑会把底下的页面翻走，接着上下滑就像被卡住
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) { awaitPointerEvent() }
+                            }
+                        },
                     content = content
                 )
             }

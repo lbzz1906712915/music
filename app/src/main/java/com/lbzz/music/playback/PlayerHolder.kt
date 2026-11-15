@@ -23,6 +23,29 @@ object PlayerHolder {
     var isLiked: (() -> Boolean)? = null
     var onToggleLike: (() -> Unit)? = null
 
+    /**
+     * 当前驱动播放器的界面状态实例（AppState）。
+     * 界面可能因为重建/重复启动出现两个实例，回调只能归最后接管的那个；
+     * 旧实例销毁时也不能把新实例刚挂上的回调清掉。
+     */
+    private var owner: Any? = null
+
+    fun claim(o: Any) {
+        owner = o
+    }
+
+    fun owns(o: Any): Boolean = owner === o
+
+    fun releaseOwner(o: Any) {
+        if (owner !== o) return
+        owner = null
+        onPrev = null
+        onNext = null
+        onToggle = null
+        isLiked = null
+        onToggleLike = null
+    }
+
     fun ensure(context: Context): ExoPlayer {
         instance?.let { return it }
         val player = ExoPlayer.Builder(context.applicationContext).build().apply {

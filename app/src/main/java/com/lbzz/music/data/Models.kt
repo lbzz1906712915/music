@@ -14,6 +14,16 @@ data class Track(
     val platform: String = "wy",
     val coverUrl: String = "",
     val lyrics: List<LyricLine> = emptyList(),
+    /** 网易云热度 0～100（搜索接口自带，不是收藏数）；拿不到就是 0。 */
+    val popularity: Int = 0,
+    /** 发行时间（毫秒时间戳，搜索接口自带）；拿不到就是 0。 */
+    val publishTime: Long = 0L,
+)
+
+/** 批量补的歌名以外的信息：封面和发行时间，两次搜索都省一次请求。 */
+data class SongExtra(
+    val coverUrl: String = "",
+    val publishTime: Long = 0L,
 )
 
 /** 网易云排行榜：id 直接对应官方榜单歌单。group 用于分组展示（网易榜 / 国际榜）。 */

@@ -32,6 +32,7 @@ import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.common.GlassBackdrop
 import com.lbzz.music.ui.common.TrackMenuButton
+import com.lbzz.music.ui.common.pressClick
 import com.lbzz.music.ui.theme.AppColor
 
 /** 每日推荐列表：按当天算好的顺序展示，点任意一首就从这里开始播。 */
@@ -86,7 +87,7 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
                         fontSize = 12.sp,
                         color = AppColor.Accent,
                         modifier = Modifier
-                            .clickable { state.retryDaily() }
+                            .pressClick { state.retryDaily() }
                             .padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -94,7 +95,7 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
             return@Column
         }
         LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+            itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
                 val active = track.id == state.current.id
                 Row(
                     Modifier

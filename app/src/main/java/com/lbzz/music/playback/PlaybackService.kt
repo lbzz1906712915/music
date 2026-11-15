@@ -41,15 +41,22 @@ class PlaybackService : Service() {
     private var artwork: Bitmap? = null
     private var artworkUrl: String? = null
     private var artworkJob: Job? = null
+    /** 已进入前台（startForeground 成功过一次），避免重复调用。 */
+    private var foregroundStarted = false
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
         player = PlayerHolder.ensure(this)
         mediaSession = MediaSessionCompat(this, "lbzz-music").apply {
+            // 系统媒体卡（下拉通知栏那张）点进 App 走的是 sessionActivity；
+            // 不显式给的话由系统自己猜启动方式，容易再起一份界面。
+            setSessionActivity(openApp())
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
-                    if (!player.isPlaying) PlayerHolder.onToggle?.invoke()
+                    if (player.isPlaying) return
+                    // 界面被回收时播放器还在，直接续播已载入的媒体；没有媒资才交给界面重新解析
+                    if (player.mediaItemCount > 0) player.play() else PlayerHolder.onToggle?.invoke()
                 }
 
                 override fun onPause() {
@@ -86,6 +93,10 @@ class PlaybackService : Service() {
                 updateSession()
             }
         })
+        // 元数据通常在本服务启动之前就随播放条目落进播放器了，上面那个回调错过一次就永远不会再来：
+        // 会话里没有动作、通知里没有封面，系统控制器会退回默认模板把按钮排错。这里主动补一次。
+        loadArtwork(player.mediaMetadata.artworkUri?.toString().orEmpty())
+        if (player.mediaItemCount > 0) updateSession()
         scope.launch {
             while (isActive) {
                 if (player.isPlaying) updateSession()
@@ -95,7 +106,15 @@ class PlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
+        // 系统托管重启（intent 为 null）时播放器是空的，这里既没有曲目也没有按钮回调：
+        // 再发一张卡只会变成「未在播放」＋没封面，而且会话没有播放动作，系统控制器会套默认模板把按钮排错位。
+        // 宁可不显示，等下次真正播放时再起。
+        if (intent == null) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        when (intent.action) {
             CMD_PREV -> PlayerHolder.onPrev?.invoke()
             CMD_NEXT -> PlayerHolder.onNext?.invoke()
             CMD_TOGGLE -> PlayerHolder.onToggle?.invoke()
@@ -106,8 +125,11 @@ class PlaybackService : Service() {
                 return START_NOT_STICKY
             }
         }
-        startForegroundCompat(buildNotification())
-        return START_STICKY
+        // 先把 PlaybackState/元数据/封面写进会话再出通知：卡片第一帧就带齐动作，
+        // 不给系统去猜按钮顺序的机会。
+        updateSession()
+        if (!foregroundStarted) startForegroundCompat(buildNotification())
+        return START_NOT_STICKY
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -177,11 +199,13 @@ class PlaybackService : Service() {
         } else {
             startForeground(NOTIFICATION_ID, notification)
         }
+        foregroundStarted = true
     }
 
     private fun buildNotification(): Notification {
         val meta = player.mediaMetadata
-        val title = meta.title?.toString().orEmpty().ifBlank { "未在播放" }
+        // 不用「未在播放」这类占位词：没有曲目信息时显示应用名，标题永远不是一句状态话。
+        val title = meta.title?.toString().orEmpty().ifBlank { getString(R.string.app_name) }
         val artist = meta.artist?.toString().orEmpty()
         val duration = player.duration.coerceAtLeast(0L)
         val position = player.currentPosition.coerceAtLeast(0L)
@@ -214,10 +238,22 @@ class PlaybackService : Service() {
         return builder.build()
     }
 
-    private fun openApp(): PendingIntent = PendingIntent.getActivity(
-        this, 0, Intent(this, MainActivity::class.java),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-    )
+    /**
+     * 媒体卡/通知栏点开 App：带上 CLEAR_TOP + SINGLE_TOP，
+     * 已有界面就回前台并走 onNewIntent，不再叠一份播放页。
+     */
+    private fun openApp(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = ACTION_OPEN_APP
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
+        }
+        return PendingIntent.getActivity(
+            this, 0, intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+        )
+    }
 
     private fun actionIntent(action: String): PendingIntent = PendingIntent.getService(
         this, action.hashCode(), Intent(this, PlaybackService::class.java).setAction(action),
@@ -264,5 +300,6 @@ class PlaybackService : Service() {
         const val CMD_TOGGLE = "lbzz.music.toggle"
         const val CMD_STOP = "lbzz.music.stop"
         const val CMD_LIKE = "lbzz.music.like"
+        const val ACTION_OPEN_APP = "lbzz.music.open"
     }
 }

@@ -1,8 +1,20 @@
 package com.lbzz.music.ui.common
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -169,3 +181,43 @@ fun CommentGlyph(modifier: Modifier = Modifier, color: Color) {
     }
 }
 
+
+/**
+ * 播放/暂停主键：两枚图形交叉淡入，按下时先缩一下再用弹簧回到原尺寸。
+ *
+ * 主键在播放页（54dp）和迷你条（24dp）共用，尺寸交给调用方的 modifier 决定。
+ * 直接用 if/else 换图标会在一帧内硬切，看得出"跳"。
+ */
+@Composable
+fun PlayPauseGlyph(
+    playing: Boolean,
+    modifier: Modifier = Modifier,
+    color: Color,
+) {
+    val pop = remember { Animatable(1f) }
+    var first by remember { mutableStateOf(true) }
+    LaunchedEffect(playing) {
+        // 首次进入不弹，只在用户切播放/暂停时弹
+        if (first) {
+            first = false
+            return@LaunchedEffect
+        }
+        pop.snapTo(0.84f)
+        pop.animateTo(1f, spring(dampingRatio = 0.36f, stiffness = Spring.StiffnessMedium))
+    }
+    Crossfade(
+        targetState = playing,
+        animationSpec = tween(160),
+        label = "playPause",
+        modifier = modifier.graphicsLayer {
+            scaleX = pop.value
+            scaleY = pop.value
+        },
+    ) { isPlaying ->
+        if (isPlaying) {
+            PauseGlyph(Modifier.fillMaxSize(), color)
+        } else {
+            PlayGlyph(Modifier.fillMaxSize(), color)
+        }
+    }
+}

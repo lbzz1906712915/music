@@ -1,13 +1,18 @@
 package com.lbzz.music.ui.theme
 
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.lbzz.music.ui.common.NoRippleIndication
 
 /** 设计令牌：与 .tmp/music-app-android-spec.md 的 colors.xml 一一对应。 */
 object AppColor {
@@ -48,7 +53,15 @@ val AppTypography = Typography(
     labelMedium = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
 )
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MusicTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = LightColors, typography = AppTypography, content = content)
+    // 全 App 关掉涟漪：点按反馈只由元素自身动画承担。
+    // 两条都要：LocalIndication 管原生 clickable，LocalRippleConfiguration 管 Material3 组件内部（开关、菜单项）。
+    CompositionLocalProvider(
+        LocalIndication provides NoRippleIndication,
+        LocalRippleConfiguration provides null,
+    ) {
+        MaterialTheme(colorScheme = LightColors, typography = AppTypography, content = content)
+    }
 }

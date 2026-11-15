@@ -42,7 +42,7 @@ fun TrackMenuButton(
             Modifier
                 .size(28.dp)
                 .clip(CircleShape)
-                .clickable { menuOpen = true },
+                .pressClick { menuOpen = true },
             contentAlignment = Alignment.Center
         ) {
             Icon(Icons.Filled.MoreVert, "更多", Modifier.size(18.dp), tint = tint)

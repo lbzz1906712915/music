@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
 import androidx.compose.foundation.Canvas
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,6 +31,15 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas as GraphicsCanvas
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -319,6 +329,119 @@ fun CoverBlurBackground(
     }
 }
 
+/**
+ * 封面模糊底图：封面缩到 72px 后模糊一次并缓存，背景直接把它放大铺满。
+ * 成本只在切歌时付一次（72×72 约五千像素，几毫秒，在 IO 线程），
+ * 之后每帧只是贴一张小图，和原来的色斑背景开销一致。
+ */
+private val auraCache = ConcurrentHashMap<String, Bitmap>()
+
+suspend fun coverAura(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    if (url.isBlank()) return@withContext null
+    auraCache[url]?.let { return@withContext it }
+    val src = CoverStore.load(url, 72) ?: return@withContext null
+    val small = if (src.width <= 72 && src.height <= 72) {
+        src
+    } else {
+        val w = 72
+        val h = (src.height.toFloat() * w / src.width).toInt().coerceAtLeast(1)
+        Bitmap.createScaledBitmap(src, w, h, true)
+    }
+    val blurred = boxBlur(small, 6, 3)
+    // 只留最近二十来首，多了纯占内存
+    if (auraCache.size > 24) auraCache.keys.take(8).forEach { auraCache.remove(it) }
+    auraCache[url] = blurred
+    blurred
+}
+
+/** 分离式盒式模糊：横竖各走几趟，块状柔化效果和“重度高斯”肉眼无差。 */
+private fun boxBlur(src: Bitmap, radius: Int, passes: Int): Bitmap {
+    val w = src.width
+    val h = src.height
+    if (w < 2 || h < 2 || radius < 1) return src
+    val a = IntArray(w * h)
+    val b = IntArray(w * h)
+    src.getPixels(a, 0, w, 0, 0, w, h)
+    repeat(passes) {
+        blurPass(a, b, w, h, radius, true)
+        blurPass(b, a, w, h, radius, false)
+    }
+    return Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).apply {
+        setPixels(a, 0, w, 0, 0, w, h)
+    }
+}
+
+private fun blurPass(src: IntArray, dst: IntArray, w: Int, h: Int, radius: Int, horizontal: Boolean) {
+    val len = if (horizontal) w else h
+    val lines = if (horizontal) h else w
+    val div = radius * 2 + 1
+    fun at(line: Int, pos: Int): Int {
+        val p = pos.coerceIn(0, len - 1)
+        return if (horizontal) line * w + p else p * w + line
+    }
+    for (line in 0 until lines) {
+        var sa = 0; var sr = 0; var sg = 0; var sb = 0
+        for (k in -radius..radius) {
+            val px = src[at(line, k)]
+            sa += px ushr 24 and 0xFF
+            sr += px shr 16 and 0xFF
+            sg += px shr 8 and 0xFF
+            sb += px and 0xFF
+        }
+        for (i in 0 until len) {
+            dst[at(line, i)] = ((sa / div) shl 24) or ((sr / div) shl 16) or ((sg / div) shl 8) or (sb / div)
+            val out = src[at(line, i - radius)]
+            val add = src[at(line, i + radius + 1)]
+            sa += (add ushr 24 and 0xFF) - (out ushr 24 and 0xFF)
+            sr += (add shr 16 and 0xFF) - (out shr 16 and 0xFF)
+            sg += (add shr 8 and 0xFF) - (out shr 8 and 0xFF)
+            sb += (add and 0xFF) - (out and 0xFF)
+        }
+    }
+}
+
+/**
+ * 根背景：封面本身放大模糊铺满，上半留色、往下渐隐到近黑。
+ * 比抽象色斑更贴封面；封面没到位时退回色斑，两者交叉淡入，切歌不闪黑。
+ */
+@Composable
+fun CoverAuraBackground(
+    url: String,
+    colors: List<Long>,
+    modifier: Modifier = Modifier,
+) {
+    val aura by produceState<Bitmap?>(initialValue = null, url) {
+        value = coverAura(url)
+    }
+    Box(modifier.fillMaxSize().background(Color(0xFF0B0B0F))) {
+        Crossfade(targetState = aura, animationSpec = tween(600), label = "coverAura") { bmp ->
+            if (bmp == null) {
+                PaletteBackground(colors = colors, animated = false)
+            } else {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    filterQuality = FilterQuality.Low,
+                    modifier = Modifier.fillMaxSize()
+                )
+                // 压暗：留一点封面色，但白字和歌词要站得住
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                0f to Color(0xFF0B0B0F).copy(alpha = 0.25f),
+                                0.45f to Color(0xFF0B0B0F).copy(alpha = 0.55f),
+                                1f to Color(0xFF0B0B0F).copy(alpha = 0.92f),
+                            )
+                        )
+                )
+            }
+        }
+    }
+}
+
 /** 封面主色调色板：分桶统计后按「数量 × 饱和度」挑前几个颜色。 */
 private val paletteCache = java.util.concurrent.ConcurrentHashMap<String, List<Long>>()
 
@@ -401,77 +524,146 @@ fun PaletteBackground(
         colors.fold(17) { acc, v -> acc * 31 + (v xor (v ushr 32)).toInt() }
     }
     if (animated) {
-        // 只驱动两个慢速值，在绘制阶段才读，不触发重组
-        val drift by rememberInfiniteTransition(label = "paletteDrift").animateFloat(
-            initialValue = -1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing), RepeatMode.Reverse),
-            label = "drift",
-        )
-        val sway by rememberInfiniteTransition(label = "paletteSway").animateFloat(
-            initialValue = -1f,
-            targetValue = 1f,
-            animationSpec = infiniteRepeatable(tween(12_000, easing = LinearEasing), RepeatMode.Reverse),
-            label = "sway",
-        )
-        PaletteCanvas(c0, c1, c2, c3, seed, modifier, drift = { drift }, sway = { sway })
+        AnimatedPalette(c0, c1, c2, c3, seed, modifier)
     } else {
-        PaletteCanvas(c0, c1, c2, c3, seed, modifier, drift = { 0f }, sway = { 0f })
+        // 静态背景（根层就用这一档）：先把这套渐变离屏画成一张半分辨率小图，
+        // 之后每帧只贴一张图。直接画 4 个大径向渐变意味着每帧全屏混合 4 次，
+        // 是左右翻页时最主要的填充成本。
+        StaticPalette(c0, c1, c2, c3, seed, modifier)
     }
 }
 
 @Composable
-private fun PaletteCanvas(
+private fun AnimatedPalette(
     c0: Color,
     c1: Color,
     c2: Color,
     c3: Color,
     seed: Int,
     modifier: Modifier,
-    drift: () -> Float,
-    sway: () -> Float,
 ) {
+    // 只驱动两个慢速值，在绘制阶段才读，不触发重组
+    val drift by rememberInfiniteTransition(label = "paletteDrift").animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(9_000, easing = LinearEasing), RepeatMode.Reverse),
+        label = "drift",
+    )
+    val sway by rememberInfiniteTransition(label = "paletteSway").animateFloat(
+        initialValue = -1f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(12_000, easing = LinearEasing), RepeatMode.Reverse),
+        label = "sway",
+    )
     Canvas(modifier.fillMaxSize()) {
-        drawRect(Color(0xFF0B0B0F))
-        val rnd = kotlin.random.Random(seed)
-        val blobs = listOf(c0, c1, c3, c2)
-        val dx = drift()
-        val dy = sway()
-        blobs.forEachIndexed { index, color ->
-            val dirX = if (index % 2 == 0) 1f else -1f
-            val dirY = if (index < 2) 1f else -1f
-            val cx = size.width * (0.10f + rnd.nextFloat() * 0.80f) + dx * size.width * 0.09f * dirX
-            val cy = size.height * (0.04f + rnd.nextFloat() * 0.58f) + dy * size.height * 0.075f * dirY
-            val radius = size.width * (0.48f + rnd.nextFloat() * 0.52f) * (1f + dx * 0.08f * dirX)
-            // 每个色斑长短轴比和旋转角都不同，避免看成规整的圆
-            val squash = 0.45f + rnd.nextFloat() * 0.75f
-            val rotateDeg = rnd.nextFloat() * 360f
-            val alpha = if (index == 0) 0.92f else 0.58f
-            withTransform({
-                rotate(rotateDeg, Offset(cx, cy))
-                scale(1f, squash, Offset(cx, cy))
-            }) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        0f to color.copy(alpha = alpha),
-                        0.55f to color.copy(alpha = alpha * 0.35f),
-                        1f to Color.Transparent,
-                        center = Offset(cx, cy),
-                        radius = radius,
-                    ),
-                    radius = radius,
-                    center = Offset(cx, cy),
+        drawPalette(c0, c1, c2, c3, seed, drift, sway)
+    }
+}
+
+@Composable
+private fun StaticPalette(
+    c0: Color,
+    c1: Color,
+    c2: Color,
+    c3: Color,
+    seed: Int,
+    modifier: Modifier,
+) {
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val widthPx = with(density) { maxWidth.toPx() }
+        val heightPx = with(density) { maxHeight.toPx() }
+        val image = remember(c0, c1, c2, c3, seed, widthPx, heightPx) {
+            rasterizePalette(c0, c1, c2, c3, seed, widthPx, heightPx)
+        }
+        if (image == null) {
+            Canvas(Modifier.fillMaxSize()) { drawPalette(c0, c1, c2, c3, seed, 0f, 0f) }
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                drawImage(
+                    image = image,
+                    dstSize = IntSize(size.width.toInt(), size.height.toInt()),
+                    filterQuality = FilterQuality.Low,
                 )
             }
         }
-        // 下半部分压暗，保证歌名、进度条和按钮的字够清楚
-        drawRect(
-            brush = Brush.verticalGradient(
-                0.42f to Color.Transparent,
-                0.80f to Color(0xFF0B0B0F).copy(alpha = 0.5f),
-                1f to Color(0xFF0B0B0F).copy(alpha = 0.82f),
-            )
-        )
     }
+}
+
+/** 把这套配色离屏光栅化成一张小图；色斑本身就是大块柔和渐变，缩到三成放大也看不出差别。 */
+private fun rasterizePalette(
+    c0: Color,
+    c1: Color,
+    c2: Color,
+    c3: Color,
+    seed: Int,
+    widthPx: Float,
+    heightPx: Float,
+): ImageBitmap? {
+    if (widthPx < 1f || heightPx < 1f) return null
+    val w = (widthPx * 0.3f).toInt().coerceIn(1, 1200)
+    val h = (heightPx * 0.3f).toInt().coerceIn(1, 2600)
+    return runCatching {
+        val bitmap = ImageBitmap(w, h)
+        CanvasDrawScope().draw(
+            density = Density(1f),
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = GraphicsCanvas(bitmap),
+            size = Size(w.toFloat(), h.toFloat()),
+        ) {
+            drawPalette(c0, c1, c2, c3, seed, 0f, 0f)
+        }
+        bitmap
+    }.getOrNull()
+}
+
+/** 底色 + 四个长短轴/角度各异的色斑 + 底部压暗；动画路径和离屏位图共用这一份构图。 */
+private fun DrawScope.drawPalette(
+    c0: Color,
+    c1: Color,
+    c2: Color,
+    c3: Color,
+    seed: Int,
+    dx: Float,
+    dy: Float,
+) {
+    drawRect(Color(0xFF0B0B0F))
+    val rnd = kotlin.random.Random(seed)
+    val blobs = listOf(c0, c1, c3, c2)
+    blobs.forEachIndexed { index, color ->
+        val dirX = if (index % 2 == 0) 1f else -1f
+        val dirY = if (index < 2) 1f else -1f
+        val cx = size.width * (0.10f + rnd.nextFloat() * 0.80f) + dx * size.width * 0.09f * dirX
+        val cy = size.height * (0.04f + rnd.nextFloat() * 0.58f) + dy * size.height * 0.075f * dirY
+        val radius = size.width * (0.48f + rnd.nextFloat() * 0.52f) * (1f + dx * 0.08f * dirX)
+        // 每个色斑长短轴比和旋转角都不同，避免看成规整的圆
+        val squash = 0.45f + rnd.nextFloat() * 0.75f
+        val rotateDeg = rnd.nextFloat() * 360f
+        val alpha = if (index == 0) 0.92f else 0.58f
+        withTransform({
+            rotate(rotateDeg, Offset(cx, cy))
+            scale(1f, squash, Offset(cx, cy))
+        }) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0f to color.copy(alpha = alpha),
+                    0.55f to color.copy(alpha = alpha * 0.35f),
+                    1f to Color.Transparent,
+                    center = Offset(cx, cy),
+                    radius = radius,
+                ),
+                radius = radius,
+                center = Offset(cx, cy),
+            )
+        }
+    }
+    // 下半部分压暗，保证歌名、进度条和按钮的字够清楚
+    drawRect(
+        brush = Brush.verticalGradient(
+            0.42f to Color.Transparent,
+            0.80f to Color(0xFF0B0B0F).copy(alpha = 0.5f),
+            1f to Color(0xFF0B0B0F).copy(alpha = 0.82f),
+        )
+    )
 }
 

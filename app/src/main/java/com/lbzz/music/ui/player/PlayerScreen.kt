@@ -4,6 +4,12 @@ import androidx.compose.foundation.Canvas
 import com.lbzz.music.ui.common.coverPalette
 import com.lbzz.music.ui.common.PaletteBackground
 import androidx.compose.runtime.produceState
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
@@ -27,6 +33,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -92,14 +99,17 @@ import com.lbzz.music.ui.CollapseButton
 import com.lbzz.music.data.CommentItem
 import com.lbzz.music.ui.common.CoverBlurBackground
 import com.lbzz.music.ui.common.CoverImage
+import com.lbzz.music.ui.common.SlowCommentFader
 import com.lbzz.music.ui.common.GlassBottomSheet
 import com.lbzz.music.ui.common.AvatarImage
 import com.lbzz.music.ui.common.CommentGlyph
 import com.lbzz.music.ui.common.NextGlyph
-import com.lbzz.music.ui.common.PauseGlyph
 import com.lbzz.music.ui.common.PlayGlyph
+import com.lbzz.music.ui.common.PlayPauseGlyph
 import com.lbzz.music.ui.common.PrevGlyph
 import com.lbzz.music.ui.common.renderCommentEmoji
+import com.lbzz.music.ui.common.pressClick
+import com.lbzz.music.ui.common.scrollingEdgeFade
 import com.lbzz.music.ui.theme.AppColor
 
 /**
@@ -121,7 +131,7 @@ fun PlayerScreen(
         derivedStateOf { lyrics.indexOfLast { it.timeMs <= state.positionMs }.coerceAtLeast(0) }
     }
     val listState = rememberLazyListState()
-    var showCover by remember { mutableStateOf(false) }
+    var showCover by remember { mutableStateOf(true) }
     var markerLine by remember { mutableIntStateOf(-1) }
     var browsing by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
@@ -165,6 +175,8 @@ fun PlayerScreen(
             Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
+                // 播放页自己吃底部安全区：控制条的位置不受底部迷你条是否显示影响
+                .navigationBarsPadding()
         ) {
             // 歌词区：吃掉中间剩余高度，当前行靠视口一半的留白精确居中，不再顶着“歌词”标签往下掉。
             BoxWithConstraints(
@@ -191,6 +203,8 @@ fun PlayerScreen(
                                 listState = listState,
                                 onTap = { showCover = true },
                                 active = isActive,
+                                // 手机和平板同一套：上下边缘渐隐，滚到没有内容的那一侧就不糊
+                                fadeEdges = true,
                             )
                         }
                     }
@@ -208,7 +222,10 @@ fun PlayerScreen(
             PlayerControls(
                 state = state,
                 onOpenArtist = onOpenArtist,
-                modifier = Modifier.fillMaxWidth()
+                // 手机底部控制条离手势条太近，再往上抬一点
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 24.dp)
             )
         }
         }
@@ -249,11 +266,12 @@ private fun TabletPlayerBody(
     onOpenArtist: (String) -> Unit,
 ) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
-    val lift = maxHeight * 0.05f
+    val lift = maxHeight * 0.09f
     Row(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
+            .navigationBarsPadding()
             .padding(horizontal = 20.dp)
     ) {
         Column(
@@ -283,7 +301,7 @@ private fun TabletPlayerBody(
                 .fillMaxHeight()
                 .padding(start = 10.dp)
         ) {
-            // 歌词只占中间约七成高度，上下渐隐，不把整屏铺满
+            // 歌词占中间大部分高度，上下渐隐，不把整屏铺满
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 LyricsPane(
                     state = state,
@@ -294,7 +312,7 @@ private fun TabletPlayerBody(
                     active = active,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .fillMaxHeight(0.7f),
+                        .fillMaxHeight(0.78f),
                     fadeEdges = true,
                 )
             }
@@ -316,14 +334,6 @@ private fun TabletPlayerBody(
 private fun TabletCoverComments(state: AppState, running: Boolean) {
     val track = state.current
     val comments = state.coverComments
-    var index by remember(comments) { mutableIntStateOf(0) }
-    LaunchedEffect(index, comments.size, running) {
-        if (!running || comments.size <= 1) return@LaunchedEffect
-        val len = comments[index % comments.size].content.length
-        val wait = (6_000L + len * 160L).coerceAtMost(20_000L)
-        kotlinx.coroutines.delay(wait)
-        index = (index + 1) % comments.size
-    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // 封面放左上角，评论紧贴图片下面，主角留给文字
         val cover = (maxWidth * 0.23f).coerceIn(84.dp, 124.dp)
@@ -341,8 +351,11 @@ private fun TabletCoverComments(state: AppState, running: Boolean) {
             )
             Spacer(Modifier.height(14.dp))
             if (comments.isNotEmpty()) {
-                Crossfade(targetState = index, animationSpec = tween(1400), label = "tabletHotComment") { i ->
-                    val item = comments[i % comments.size]
+                SlowCommentFader(
+                    items = comments,
+                    running = running,
+                    lengthOf = { it.content.length }
+                ) { item ->
                     Column(Modifier.fillMaxWidth()) {
                         Text(
                             buildAnnotatedString {
@@ -396,51 +409,79 @@ private fun PlayerControls(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(
-                        track.title,
-                        fontSize = 18.sp,
-                        lineHeight = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    // 多歌手按分隔符拆开，点谁搜谁
-                    Row(Modifier.fillMaxWidth()) {
-                        track.artist
-                            .split(';', '/', '、', '，')
-                            .map { it.trim() }
-                            .filter { it.isNotEmpty() }
-                            .forEachIndexed { index, name ->
-                                if (index > 0) {
-                                    Text(
-                                        " / ",
-                                        fontSize = 12.sp,
-                                        color = Color.White.copy(alpha = 0.45f)
-                                    )
-                                }
-                                Text(
-                                    name,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
-                                    color = Color.White.copy(alpha = 0.7f),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.clickable { onOpenArtist(name) }
-                                )
+                    // 切歌时歌名和歌手交叉淡入：Track 是 data class，旧值会在淡出期间保留
+                    Crossfade(
+                        targetState = track,
+                        animationSpec = tween(220),
+                        label = "trackInfo",
+                    ) { shown ->
+                        Column {
+                            Text(
+                                shown.title,
+                                fontSize = 18.sp,
+                                lineHeight = 24.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(4.dp))
+                            // 多歌手按分隔符拆开，点谁搜谁
+                            Row(Modifier.fillMaxWidth()) {
+                                shown.artist
+                                    .split(';', '/', '、', '，')
+                                    .map { it.trim() }
+                                    .filter { it.isNotEmpty() }
+                                    .forEachIndexed { index, name ->
+                                        if (index > 0) {
+                                            Text(
+                                                " / ",
+                                                fontSize = 12.sp,
+                                                color = Color.White.copy(alpha = 0.45f)
+                                            )
+                                        }
+                                        Text(
+                                            name,
+                                            fontSize = 12.sp,
+                                            lineHeight = 17.sp,
+                                            color = Color.White.copy(alpha = 0.7f),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.clickable { onOpenArtist(name) }
+                                        )
+                                    }
                             }
+                        }
                     }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    // 收藏：颜色渐变 + 点上时的弹跳，切换曲目时重置不弹
+                    val liked = track.id in state.likedIds
+                    val heartScale = remember { Animatable(1f) }
+                    var wasLiked by remember(track.id) { mutableStateOf(liked) }
+                    LaunchedEffect(liked) {
+                        if (wasLiked != liked) {
+                            wasLiked = liked
+                            heartScale.snapTo(0.7f)
+                            heartScale.animateTo(
+                                1f,
+                                spring(dampingRatio = 0.34f, stiffness = Spring.StiffnessLow)
+                            )
+                        }
+                    }
+                    val heartTint by animateColorAsState(
+                        if (liked) AppColor.Accent else Color.White.copy(alpha = 0.85f),
+                        tween(200),
+                        label = "heartTint"
+                    )
                     // 收藏：数字在图标上方
                     Column(
                         Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { state.toggleLike() }
+                            .pressClick { state.toggleLike() }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -451,17 +492,22 @@ private fun PlayerControls(
                             maxLines = 1
                         )
                         Icon(
-                            if (track.id in state.likedIds) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                            if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             "喜欢",
-                            Modifier.size(22.dp),
-                            tint = if (track.id in state.likedIds) AppColor.Accent else Color.White.copy(alpha = 0.85f)
+                            Modifier
+                                .size(22.dp)
+                                .graphicsLayer {
+                                    scaleX = heartScale.value
+                                    scaleY = heartScale.value
+                                },
+                            tint = heartTint
                         )
                     }
                     // 评论：数字也在图标上方
                     Column(
                         Modifier
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { state.openComments() }
+                            .pressClick { state.openComments() }
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -500,7 +546,7 @@ private fun PlayerControls(
             Box(
                 Modifier
                     .size(48.dp)
-                    .clickable { state.cyclePlayMode() },
+                    .pressClick { state.cyclePlayMode() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -519,7 +565,7 @@ private fun PlayerControls(
             Box(
                 Modifier
                     .size(48.dp)
-                    .clickable { state.playPrev() },
+                    .pressClick { state.playPrev() },
                 contentAlignment = Alignment.Center
             ) {
                 PrevGlyph(Modifier.size(32.dp), Color.White)
@@ -527,19 +573,15 @@ private fun PlayerControls(
             Box(
                 Modifier
                     .size(84.dp)
-                    .clickable { state.togglePlay() },
+                    .pressClick { state.togglePlay() },
                 contentAlignment = Alignment.Center
             ) {
-                if (state.playing) {
-                    PauseGlyph(Modifier.size(54.dp), Color.White)
-                } else {
-                    PlayGlyph(Modifier.size(54.dp), Color.White)
-                }
+                PlayPauseGlyph(state.playing, Modifier.size(54.dp), Color.White)
             }
             Box(
                 Modifier
                     .size(48.dp)
-                    .clickable { state.playNext() },
+                    .pressClick { state.playNext() },
                 contentAlignment = Alignment.Center
             ) {
                 NextGlyph(Modifier.size(32.dp), Color.White)
@@ -547,7 +589,7 @@ private fun PlayerControls(
             Box(
                 Modifier
                     .size(48.dp)
-                    .clickable { state.openQueue() },
+                    .pressClick { state.openQueue() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -567,9 +609,9 @@ private fun TranslationToggle(state: AppState, modifier: Modifier = Modifier) {
     Box(
         modifier
             .size(24.dp)
+            .pressClick(pressedScale = 0.86f) { state.toggleLyricTranslation() }
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (state.lyricTranslation) 0.1f else 0.05f))
-            .clickable { state.toggleLyricTranslation() },
+            .background(Color.White.copy(alpha = if (state.lyricTranslation) 0.1f else 0.05f)),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -664,27 +706,13 @@ private fun LyricsPane(
         } else {
             Modifier
         }
-        // 平板：上下边缘渐隐，只留中间几行清楚，不铺满整屏
-        val fadeModifier = if (fadeEdges) {
-            Modifier
-                .graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawRect(
-                        brush = Brush.verticalGradient(
-                            colorStops = arrayOf(
-                                0f to Color.Transparent,
-                                0.16f to Color.Black,
-                                0.84f to Color.Black,
-                                1f to Color.Transparent
-                            )
-                        ),
-                        blendMode = androidx.compose.ui.graphics.BlendMode.DstIn
-                    )
-                }
-        } else {
-            Modifier
-        }
+        // 上下边缘渐隐走组件库的通用实现：滚到顶/底那一侧没有内容了就不再糊
+        val fadeModifier = Modifier.scrollingEdgeFade(
+            state = listState,
+            enabled = fadeEdges,
+            topFraction = 0.16f,
+            bottomFraction = 0.16f,
+        )
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -705,15 +733,27 @@ private fun LyricsPane(
                     )
                 }
             } else {
-                itemsIndexed(lyrics, key = { index, _ -> index }) { index, line ->
+                // key 用「时间戳 + 文本」：按 index 当 key 时，向前补歌词会让整列错位复用，
+                // 表现为文字突然换成上一句；contentType 固定后 LazyColumn 复用更稳定。
+                itemsIndexed(
+                    items = lyrics,
+                    key = { _, line -> "${line.timeMs}:${line.text.hashCode()}" },
+                    contentType = { _, _ -> "lyric" },
+                ) { index, line ->
                     val active = index == currentLine
+                    // 当前句高亮：颜色和缩放都走 220ms 过渡，不再是瞬间跳一下
+                    val emphasis by animateFloatAsState(
+                        targetValue = if (active) 1f else 0f,
+                        animationSpec = tween(220),
+                        label = "lyricEmphasis",
+                    )
                     val showTrans = state.lyricTranslation && line.translation.isNotBlank()
                     Box(Modifier.fillMaxWidth()) {
                         Column(
                             Modifier
                                 .fillMaxWidth()
                                 .graphicsLayer {
-                                    val scale = if (active) 1.06f else 1f
+                                    val scale = 1f + 0.06f * emphasis
                                     scaleX = scale
                                     scaleY = scale
                                     alpha = if (index == cutIndex) 0f else 1f
@@ -728,7 +768,7 @@ private fun LyricsPane(
                                 fontSize = 16.sp,
                                 lineHeight = 24.sp,
                                 fontWeight = FontWeight.Normal,
-                                color = if (active) Color.White else Color.White.copy(alpha = 0.42f),
+                                color = Color.White.copy(alpha = 0.42f + 0.58f * emphasis),
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -737,7 +777,7 @@ private fun LyricsPane(
                                     line.translation,
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
-                                    color = if (active) Color.White.copy(alpha = 0.78f) else Color.White.copy(alpha = 0.3f),
+                                    color = Color.White.copy(alpha = 0.3f + 0.48f * emphasis),
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -751,7 +791,7 @@ private fun LyricsPane(
                                     .align(Alignment.CenterEnd)
                                     .size(32.dp)
                                     .clip(CircleShape)
-                                    .clickable {
+                                    .pressClick {
                                         state.seekTo(line.timeMs)
                                         markerLine = -1
                                         browsing = false
@@ -806,10 +846,16 @@ fun QueueSheet(state: AppState) {
                 ),
                 modifier = Modifier.weight(1f)
             ) {
-                itemsIndexed(state.playOrder, key = { _, t -> t.id }) { index, item ->
+                itemsIndexed(
+                    items = state.playOrder,
+                    key = { _, t -> t.id },
+                    contentType = { _, _ -> "queue" },
+                ) { index, item ->
                     val active = item.id == state.current.id
                     Row(
                         Modifier
+                            // 单曲循环/随机重排、加歌删歌时整行平滑移动
+                            .animateItem()
                             .fillMaxWidth()
                             .clickable {
                                 state.play(item)
@@ -887,11 +933,11 @@ private fun CommentsSheet(state: AppState) {
         LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
             if (state.hotComments.isNotEmpty()) {
                 item { SectionLabel("热评") }
-                items(state.hotComments, key = { "hot-${it.id}" }) { CommentRow(it) }
+                items(state.hotComments, key = { "hot-${it.id}" }, contentType = { "comment" }) { CommentRow(it) }
             }
             if (state.comments.isNotEmpty()) {
                 if (state.hotComments.isNotEmpty()) item { SectionLabel("最新评论") }
-                items(state.comments, key = { "c-${it.id}" }) { CommentRow(it) }
+                items(state.comments, key = { "c-${it.id}" }, contentType = { "comment" }) { CommentRow(it) }
             }
             if (state.commentsLoading) {
                 item {
@@ -971,8 +1017,21 @@ private fun SeekBar(
     onSeek: (Long) -> Unit,
 ) {
     val total = durationMs.coerceAtLeast(1L)
-    val fraction = (positionMs().toFloat() / total).coerceIn(0f, 1f)
     var widthPx by remember { mutableFloatStateOf(0f) }
+    // 播放器每 500ms 才更新一次位置，直接读会让整条进度条每 500ms 重组并硬跳一下。
+    // 这里用独立动画值把跳变补成匀速运动，而且只在绘制阶段读，进度前进不触发重组。
+    val shown = remember { Animatable(0f) }
+    LaunchedEffect(total) {
+        snapshotFlow { positionMs() }.collect { ms ->
+            val target = (ms.toFloat() / total).coerceIn(0f, 1f)
+            // 拖动/跳转这类大跨度直接到位，只有自然播放的小步进才补间
+            if (kotlin.math.abs(target - shown.value) > 0.15f) {
+                shown.snapTo(target)
+            } else {
+                shown.animateTo(target, tween(520, easing = LinearEasing))
+            }
+        }
+    }
     fun seekAt(x: Float) {
         if (widthPx <= 0f) return
         onSeek((x / widthPx * total).toLong().coerceIn(0L, total))
@@ -992,6 +1051,7 @@ private fun SeekBar(
                 )
             }
     ) {
+        val fraction = shown.value.coerceIn(0f, 1f)
         val barHeight = 6.dp.toPx()
         val top = (size.height - barHeight) / 2f
         val radius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f)
@@ -1045,15 +1105,6 @@ private fun CoverCommentPage(
 ) {
     val track = state.current
     val comments = state.coverComments
-    var index by remember(comments) { mutableIntStateOf(0) }
-    // 按评论长度自适应停留时间：短评 5 秒起，长评最多给到 20 秒
-    LaunchedEffect(index, comments.size, running) {
-        if (!running || comments.size <= 1) return@LaunchedEffect
-        val len = comments[index % comments.size].content.length
-        val wait = (5_000L + len * 160L).coerceAtMost(20_000L)
-        kotlinx.coroutines.delay(wait)
-        index = (index + 1) % comments.size
-    }
     Column(
         Modifier
             .fillMaxSize()
@@ -1070,8 +1121,11 @@ private fun CoverCommentPage(
         }
         Spacer(Modifier.height(34.dp))
         if (comments.isNotEmpty()) {
-            Crossfade(targetState = index, animationSpec = tween(1600), label = "hotComment") { i ->
-                val item = comments[i % comments.size]
+            SlowCommentFader(
+                items = comments,
+                running = running,
+                lengthOf = { it.content.length }
+            ) { item ->
                 Column(Modifier.padding(horizontal = 28.dp)) {
                     Text(
                         buildAnnotatedString {

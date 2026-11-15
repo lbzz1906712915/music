@@ -12,11 +12,18 @@ android {
         applicationId = "com.lbzz.music"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 4
+        versionName = "0.3.1"
     }
 
     buildTypes {
+        debug {
+            // 装机装的就是这一档，但它不是「给人调试的包」（2026-11-15，与方寸同一条规范）。
+            // debuggable=true 会让 ART 走调试解释器、安装时不做 AOT，Compose 首帧要现 JIT，
+            // 冷启动头几秒必然发涩。需要断点时临时 -Pdebuggable=true，不改这里的默认值。
+            isDebuggable = (providers.gradleProperty("debuggable").orNull ?: "false").toBoolean()
+            isMinifyEnabled = false
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
@@ -60,5 +67,5 @@ dependencies {
     implementation("androidx.media:media:1.7.0")
     implementation("com.google.zxing:core:3.5.3")
 
-    debugImplementation("androidx.compose.ui:ui-tooling")
+    // ui-tooling 只服务 IDE 预览/布局检查器，运行期不参与界面；不进装机包（2026-11-15）。
 }

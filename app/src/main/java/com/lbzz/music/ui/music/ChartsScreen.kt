@@ -71,7 +71,7 @@ fun ChartsScreen(state: AppState, onClose: () -> Unit) {
             ) {
                 grouped.forEach { (title, items) ->
                     item(key = "h-$title") { ChartSection(title) }
-                    items(items, key = { it.id }) { item ->
+                    items(items, key = { it.id }, contentType = { "chart" }) { item ->
                         OfficialRankRow(
                             id = item.id,
                             name = item.name,
@@ -151,10 +151,14 @@ private fun flagByName(name: String): String = when {
     else -> ""
 }
 
+/** 榜单要用的国家标识：数据自带的 flag 优先，再按 id、名称兜底。 */
+internal fun rankFlagCode(id: String, name: String, flag: String = ""): String =
+    flag.ifBlank { flagByRankId(id) }.ifBlank { flagByName(name) }
+
 /** 官方榜：整行一条；国际榜用国旗当标记，网易榜用竖色条。 */
 @Composable
 internal fun OfficialRankRow(id: String = "", name: String, note: String, flag: String = "", onClick: () -> Unit) {
-    val code = flag.ifBlank { flagByRankId(id) }.ifBlank { flagByName(name) }
+    val code = rankFlagCode(id, name, flag)
     Row(
         Modifier
             .fillMaxWidth()

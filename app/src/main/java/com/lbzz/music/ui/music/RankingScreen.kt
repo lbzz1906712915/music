@@ -77,7 +77,7 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
-                itemsIndexed(state.rankTracks, key = { _, t -> t.id }) { index, track ->
+                itemsIndexed(state.rankTracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
                     Row(
                         Modifier
                             .fillMaxWidth()

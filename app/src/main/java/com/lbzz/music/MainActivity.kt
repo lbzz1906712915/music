@@ -1,19 +1,29 @@
 package com.lbzz.music
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import com.lbzz.music.ui.MusicApp
 import com.lbzz.music.ui.theme.MusicTheme
+import com.lbzz.music.update.UpdateCenter
 
 class MainActivity : ComponentActivity() {
+
+    /**
+     * 从系统媒体卡 / 通知栏点回 App 时 +1。
+     * 界面据此切回播放页，并按播放器真实状态刷新曲目，避免显示成落盘缓存里的另一首。
+     */
+    private val openRequest = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -26,9 +36,19 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermission()
         setContent {
             MusicTheme {
-                MusicApp()
+                MusicApp(openRequest = openRequest.intValue)
             }
         }
+    }
+
+    /**
+     * 已经在同一个任务里时（singleTop）系统媒体卡会走这里，不会另起一份界面。
+     * 不处理的话旧实例留在后台，两份界面共用同一个播放器，状态就会互相顶。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openRequest.intValue++
     }
 
     /** Android 13 起通知要运行时权限，播放控制的通知栏才有得显示。 */
@@ -36,5 +56,16 @@ class MainActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return
         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 下载完成时只有前台才能直接拉起安装器（Android 10 起禁止后台启动 Activity）
+        UpdateCenter.foreground = true
+    }
+
+    override fun onPause() {
+        UpdateCenter.foreground = false
+        super.onPause()
     }
 }

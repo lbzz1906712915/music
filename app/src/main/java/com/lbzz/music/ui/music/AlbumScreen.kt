@@ -113,7 +113,7 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
         }
 
         LazyColumn(Modifier.fillMaxSize()) {
-            itemsIndexed(tracks, key = { _, t -> t.id }) { index, track ->
+            itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
                 val active = track.id == state.current.id
                 Row(
                     Modifier

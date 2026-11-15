@@ -18,17 +18,25 @@ object SearchApi {
 
     fun search(keyword: String, limit: Int = 30): List<Track> {
         val q = URLEncoder.encode(keyword, "UTF-8")
-        val url = "https://music.163.com/api/search/get/web?s=$q&type=1&limit=$limit&offset=0"
-        val body = get(url) ?: return emptyList()
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
-        val songs = root.optJSONObject("result")?.optJSONArray("songs") ?: return emptyList()
-        val list = ArrayList<Track>(songs.length())
-        for (i in 0 until songs.length()) {
-            val s = songs.optJSONObject(i) ?: continue
-            val track = toTrack(s) ?: continue
-            list.add(track)
+        // cloudsearch 比老的 search/get/web 稳（后者连打会 405），并且自带热度 pop 和封面地址；
+        // 万一它回的不是歌单结构，再退到老接口。
+        val urls = listOf(
+            "https://music.163.com/api/cloudsearch/pc?s=$q&type=1&limit=$limit&offset=0",
+            "https://music.163.com/api/search/get/web?s=$q&type=1&limit=$limit&offset=0",
+        )
+        for (url in urls) {
+            val body = get(url) ?: continue
+            val songs = runCatching {
+                JSONObject(body).optJSONObject("result")?.optJSONArray("songs")
+            }.getOrNull() ?: continue
+            val list = ArrayList<Track>(songs.length())
+            for (i in 0 until songs.length()) {
+                val s = songs.optJSONObject(i) ?: continue
+                toTrack(s)?.let { list.add(it) }
+            }
+            if (list.isNotEmpty()) return list
         }
-        return list
+        return emptyList()
     }
 
     /**
@@ -53,11 +61,14 @@ object SearchApi {
         return ExternalChartApi.matchTrack(title, artist, list)
     }
 
-    /** 搜索结果里没有封面地址（只有 picId，拼不出 URL），用 song/detail 批量补一次。 */
-    fun covers(ids: List<String>): Map<String, String> {
+    /**
+     * 搜索接口的封面和发行时间都不全（老歌常常是 0），用 song/detail 批量补一次。
+     * 50 首共用一次请求，和原来补封面是同一个调用，不额外多打。
+     */
+    fun details(ids: List<String>): Map<String, SongExtra> {
         val clean = ids.filter { it.isNotBlank() }.distinct()
         if (clean.isEmpty()) return emptyMap()
-        val out = HashMap<String, String>()
+        val out = HashMap<String, SongExtra>()
         clean.chunked(50).forEach { chunk ->
             val arr = chunk.joinToString(",", "[", "]")
             val url = "https://music.163.com/api/song/detail?ids=" + URLEncoder.encode(arr, "UTF-8")
@@ -67,11 +78,19 @@ object SearchApi {
                 val s = songs.optJSONObject(i) ?: continue
                 val id = s.optLong("id").toString()
                 val pic = s.optJSONObject("album")?.optString("picUrl").orEmpty()
-                if (pic.isNotBlank()) out[id] = coverUrl(pic, 240)
+                val published = s.optLong("publishTime", 0L)
+                    .takeIf { it > 0L }
+                    ?: s.optJSONObject("album")?.optLong("publishTime", 0L).orZero()
+                val cover = if (pic.isBlank()) "" else coverUrl(pic, 240)
+                if (cover.isNotBlank() || published > 0L) {
+                    out[id] = SongExtra(coverUrl = cover, publishTime = published)
+                }
             }
         }
         return out
     }
+
+    private fun Long?.orZero(): Long = this ?: 0L
 
     /** 只要评论总数：limit=1 的轻量请求。 */
     fun commentTotal(songId: String): Int {
@@ -360,6 +379,10 @@ object SearchApi {
             songId = id.toString(),
             platform = "wy",
             coverUrl = if (pic.isBlank()) "" else coverUrl(pic, 240),
+            popularity = runCatching {
+                s.optDouble("pop", s.optDouble("popularity", 0.0)).toInt().coerceIn(0, 100)
+            }.getOrDefault(0),
+            publishTime = s.optLong("publishTime", 0L).takeIf { it > 0L } ?: 0L,
         )
     }
 

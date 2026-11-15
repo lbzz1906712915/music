@@ -1,6 +1,7 @@
 package com.lbzz.music.ui.music
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -46,18 +47,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lbzz.music.data.AlbumItem
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.RankItem
 import com.lbzz.music.data.Track
-import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.CoverArt
 import com.lbzz.music.ui.common.CoverImage
+import com.lbzz.music.ui.common.HeatFlame
 import com.lbzz.music.ui.common.TrackMenuButton
+import com.lbzz.music.ui.common.pressClick
+import com.lbzz.music.ui.common.scrollingEdgeFade
+import androidx.compose.foundation.lazy.rememberLazyListState
 import com.lbzz.music.ui.theme.AppColor
 
 @Composable
@@ -77,12 +84,12 @@ fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> U
                 .padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("音乐", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("聆", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier
                     .size(40.dp)
-                    .clickable(onClick = onOpenSettings),
+                    .pressClick(onClick = onOpenSettings),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = Color.White.copy(alpha = 0.62f))
@@ -114,24 +121,44 @@ fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> U
                 if (searchTab == 1) state.ensureAlbums()
             }
             if (searchTab == 0) {
-                SongsResult(state)
+                SongsResult(state, isTablet)
             } else {
-                AlbumsResult(state)
+                AlbumsResult(state, isTablet)
             }
         }
     }
 }
 
 /**
- * 发现页主内容：整页可滚动，排行榜只列网易云官方四榜，整行一条。
- * 手机和平板共用同一套结构，只是入口卡排布不同。
+ * 发现页主内容：整页可滚动。
+ * 手机上一行一个榜单；平板上按封面卡片铺成多列网格（默认 3 列，宽屏 4 列），
+ * 不再把手机的单列布局直接放大。
  */
 @Composable
 private fun HomeFeed(state: AppState, isTablet: Boolean) {
     val side = if (isTablet) 24.dp else 16.dp
+    val gap = if (isTablet) 16.dp else 10.dp
+    val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    // 平板按“卡片约 155dp 宽”自动算列数：屏越宽排得越多，卡片不会被拉成大方块。
+    val columns = if (isTablet) {
+        ((screenWidth - side.value * 2 + gap.value) / (155f + gap.value))
+            .toInt().coerceIn(3, 8)
+    } else {
+        1
+    }
+    val tileSize = if (isTablet) {
+        (screenWidth.dp - side * 2 - gap * (columns - 1)) / columns
+    } else {
+        0.dp
+    }
     val grouped = remember(state.rankings) { groupRankings(state.rankings) }
+    val listState = rememberLazyListState()
     LazyColumn(
-        Modifier.fillMaxSize(),
+        // 榜单还能上下滚的时候边缘轻微渐隐；滚到头就恢复清晰
+        Modifier
+            .fillMaxSize()
+            .scrollingEdgeFade(listState),
+        state = listState,
         contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 28.dp)
     ) {
         item {
@@ -149,31 +176,62 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
             }
         }
         item {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 24.dp, bottom = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "榜单",
-                    fontSize = if (isTablet) 18.sp else 16.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            }
+            // 分组标题自带上下间距，这里只补卡片与首个标题之间的空隙
+            Spacer(Modifier.height(24.dp))
         }
         if (state.rankings.isEmpty()) {
             item {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    repeat(4) {
-                        Box(
+                if (isTablet) {
+                    Column(verticalArrangement = Arrangement.spacedBy(gap)) {
+                        repeat(2) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
+                                repeat(columns) {
+                                    Box(
+                                        Modifier
+                                            .size(tileSize)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color.White.copy(alpha = 0.12f))
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        repeat(4) {
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .height(56.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.12f))
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (isTablet) {
+            grouped.forEach { (title, ranks) ->
+                item(key = "h-$title") { ChartSection(title) }
+                ranks.chunked(columns).forEachIndexed { rowIndex, row ->
+                    item(key = "row-$title-$rowIndex") {
+                        Row(
                             Modifier
                                 .fillMaxWidth()
-                                .height(56.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Color.White.copy(alpha = 0.12f))
-                        )
+                                .padding(bottom = gap),
+                            horizontalArrangement = Arrangement.spacedBy(gap)
+                        ) {
+                            row.forEach { item ->
+                                ChartTile(
+                                    item = item,
+                                    size = tileSize,
+                                    onClick = { state.openRanking(item) }
+                                )
+                            }
+                            repeat(columns - row.size) {
+                                Spacer(Modifier.width(tileSize))
+                            }
+                        }
                     }
                 }
             }
@@ -201,7 +259,7 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
 private fun SearchTab(label: String, selected: Boolean, onClick: () -> Unit) {
     Column(
         Modifier
-            .clickable(onClick = onClick)
+            .pressClick(onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -222,8 +280,9 @@ private fun SearchTab(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+/** 单曲搜索结果：手机一行一首；平板两列并排，一屏多看一倍。 */
 @Composable
-private fun SongsResult(state: AppState) {
+private fun SongsResult(state: AppState, isTablet: Boolean) {
     if (state.visibleTracks.isEmpty()) {
         Box(
             Modifier
@@ -240,15 +299,38 @@ private fun SongsResult(state: AppState) {
         return
     }
     LazyColumn(Modifier.fillMaxWidth()) {
-        items(state.visibleTracks, key = { it.id }) { track ->
-            val index = state.tracks.indexOfFirst { it.id == track.id }
-            TrackRow(
-                track = track,
-                duration = track.durationMs.asClock(),
-                active = state.currentTrack?.id == track.id && state.playing,
-                onClick = { state.select(index) },
-                onPlayNext = { state.playNextTrack(track) }
-            )
+        if (isTablet) {
+            items(
+                items = state.visibleTracks.chunked(2),
+                key = { row -> row.joinToString("/") { it.id } },
+                contentType = { "song-pair" }
+            ) { row ->
+                Row(Modifier.fillMaxWidth().animateItem()) {
+                    row.forEach { track ->
+                        val index = state.tracks.indexOfFirst { it.id == track.id }
+                        TrackRow(
+                            track = track,
+                            active = state.currentTrack?.id == track.id && state.playing,
+                            onClick = { state.select(index) },
+                            onPlayNext = { state.playNextTrack(track) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    // 奇数条时补一格空位，最后一行不会把单曲拉成整行宽
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        } else {
+            items(state.visibleTracks, key = { it.id }, contentType = { "song" }) { track ->
+                val index = state.tracks.indexOfFirst { it.id == track.id }
+                TrackRow(
+                    track = track,
+                    active = state.currentTrack?.id == track.id && state.playing,
+                    onClick = { state.select(index) },
+                    onPlayNext = { state.playNextTrack(track) },
+                    modifier = Modifier.animateItem()
+                )
+            }
         }
         item {
             Text(
@@ -262,8 +344,9 @@ private fun SongsResult(state: AppState) {
     }
 }
 
+/** 专辑搜索结果：手机一行一张；平板两列并排。 */
 @Composable
-private fun AlbumsResult(state: AppState) {
+private fun AlbumsResult(state: AppState, isTablet: Boolean) {
     if (state.albums.isEmpty()) {
         Box(
             Modifier
@@ -280,41 +363,74 @@ private fun AlbumsResult(state: AppState) {
         return
     }
     LazyColumn(Modifier.fillMaxWidth()) {
-        items(state.albums, key = { it.id }) { album ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { state.openAlbum(album) }
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                CoverImage(album.coverUrl, 52.dp, 8.dp)
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        album.name,
-                        fontSize = 14.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        album.artist,
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.62f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                if (album.publishTime > 0L) {
-                    Text(
-                        java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
-                            .format(java.util.Date(album.publishTime)),
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.4f)
-                    )
+        if (isTablet) {
+            items(
+                items = state.albums.chunked(2),
+                key = { row -> row.joinToString("/") { it.id } },
+                contentType = { "album-pair" }
+            ) { row ->
+                Row(Modifier.fillMaxWidth().animateItem()) {
+                    row.forEach { album ->
+                        AlbumRow(
+                            album = album,
+                            onClick = { state.openAlbum(album) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
                 }
             }
+        } else {
+            items(state.albums, key = { it.id }, contentType = { "album" }) { album ->
+                AlbumRow(
+                    album = album,
+                    onClick = { state.openAlbum(album) },
+                    modifier = Modifier.animateItem()
+                )
+            }
+        }
+    }
+}
+
+/** 一张专辑：封面 + 名称/歌手 + 发行日期，手机整行、平板半行共用。 */
+@Composable
+private fun AlbumRow(
+    album: AlbumItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        CoverImage(album.coverUrl, 52.dp, 8.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                album.name,
+                fontSize = 14.sp,
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                album.artist,
+                fontSize = 11.sp,
+                color = Color.White.copy(alpha = 0.62f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (album.publishTime > 0L) {
+            Text(
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                    .format(java.util.Date(album.publishTime)),
+                fontSize = 11.sp,
+                color = Color.White.copy(alpha = 0.4f)
+            )
         }
     }
 }
@@ -356,7 +472,7 @@ private fun SearchBar(
             Box(
                 Modifier
                     .size(24.dp)
-                    .clickable { onQueryChange("") },
+                    .pressClick { onQueryChange("") },
                 contentAlignment = Alignment.Center
             ) {
                 Text("×", fontSize = 17.sp, color = Color.White.copy(alpha = 0.4f))
@@ -368,7 +484,7 @@ private fun SearchBar(
                 color = AppColor.Accent,
                 modifier = Modifier
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onSearch)
+                    .pressClick(onClick = onSearch)
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
         }
@@ -381,9 +497,9 @@ private fun PlayBadge(modifier: Modifier = Modifier, onClick: () -> Unit) {
     Box(
         modifier
             .size(24.dp)
+            .pressClick(pressedScale = 0.86f, onClick = onClick)
             .clip(CircleShape)
-            .background(Color.White)
-            .clickable(onClick = onClick),
+            .background(Color.White),
         contentAlignment = Alignment.Center
     ) {
         Icon(
@@ -401,9 +517,9 @@ private fun LikedCard(state: AppState, modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .height(96.dp)
+            .pressClick(pressedScale = 0.97f) { state.showLiked = true }
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.08f))
-            .clickable { state.showLiked = true }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -430,7 +546,7 @@ private fun LikedCard(state: AppState, modifier: Modifier = Modifier) {
                 onClick = {
                     val list = state.likedTracks
                     if (list.isNotEmpty()) {
-                        state.playFromList(list, list.first(), "我喜欢的音乐")
+                        state.playList(list, "我喜欢的音乐")
                     }
                 }
             )
@@ -452,16 +568,19 @@ private fun LikedCard(state: AppState, modifier: Modifier = Modifier) {
     }
 }
 
+/** 搜索结果里的发行时间：接口给毫秒时间戳，按本机时区显示成年月日。 */
+private val publishDateFormat = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+
 @Composable
 private fun TrackRow(
     track: Track,
-    duration: String,
     active: Boolean,
     onClick: () -> Unit,
     onPlayNext: () -> Unit = {},
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .height(64.dp)
             .clickable(onClick = onClick)
@@ -480,30 +599,55 @@ private fun TrackRow(
                 overflow = TextOverflow.Ellipsis
             )
             Text(
-                "${track.artist} · ${track.sourceName}",
+                if (track.publishTime > 0L) {
+                    "${track.artist} · ${publishDateFormat.format(java.util.Date(track.publishTime))}"
+                } else {
+                    track.artist
+                },
                 fontSize = 11.sp,
                 color = Color.White.copy(alpha = 0.62f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
-        Text(duration, fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
-        Spacer(Modifier.width(6.dp))
+        if (track.popularity > 0) {
+            HeatFlame(track.popularity)
+            Spacer(Modifier.width(8.dp))
+        }
         TrackMenuButton(onInsertNext = onPlayNext)
     }
 }
 
-/** 排行榜卡片：封面 + 名称 + 更新频率，点一下拉整张榜单。 */
+/** 平板榜单卡片：封面 + 国旗角标 + 名称/更新频率，铺在多列网格里。 */
 @Composable
-private fun RankCard(item: RankItem, cardWidth: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+private fun ChartTile(item: RankItem, size: androidx.compose.ui.unit.Dp, onClick: () -> Unit) {
+    val code = rankFlagCode(item.id, item.name, item.flag)
     Column(
         Modifier
-            .width(cardWidth)
-            .clip(RoundedCornerShape(10.dp))
-            .clickable(onClick = onClick)
+            .width(size)
+            .pressClick(pressedScale = 0.96f, onClick = onClick)
     ) {
-        CoverImage(item.coverUrl, cardWidth, 10.dp)
-        Spacer(Modifier.height(6.dp))
+        Box {
+            CoverImage(item.coverUrl, size, 12.dp)
+            if (code.isNotBlank()) {
+                Box(
+                    Modifier
+                        .align(Alignment.TopStart)
+                        .padding(8.dp)
+                        .width(28.dp)
+                        .height(17.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                ) {
+                    Image(
+                        painter = painterResource(flagDrawable(code)),
+                        contentDescription = "${item.name} 国旗",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
         Text(
             item.name,
             fontSize = 13.sp,
@@ -512,11 +656,13 @@ private fun RankCard(item: RankItem, cardWidth: androidx.compose.ui.unit.Dp, onC
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
+        Spacer(Modifier.height(2.dp))
         Text(
             item.note,
             fontSize = 10.sp,
-            color = Color.White.copy(alpha = 0.4f),
-            maxLines = 1
+            color = Color.White.copy(alpha = 0.42f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -529,9 +675,9 @@ private fun DailyCard(state: AppState, modifier: Modifier = Modifier) {
         modifier
             .fillMaxWidth()
             .height(96.dp)
+            .pressClick(pressedScale = 0.97f) { state.openDaily() }
             .clip(RoundedCornerShape(14.dp))
             .background(Color.White.copy(alpha = 0.08f))
-            .clickable { state.openDaily() }
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -557,7 +703,7 @@ private fun DailyCard(state: AppState, modifier: Modifier = Modifier) {
                     if (list.isEmpty()) {
                         state.openDaily()
                     } else {
-                        state.playFromList(list, list.first(), "今日推荐")
+                        state.playList(list, "今日推荐")
                     }
                 }
             )

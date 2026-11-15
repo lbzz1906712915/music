@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.AudioSource
+import com.lbzz.music.ui.common.pressClick
 import com.lbzz.music.ui.theme.AppColor
 import kotlinx.coroutines.launch
 
@@ -71,9 +72,9 @@ fun SourcePage(state: AppState) {
             Box(
                 Modifier
                     .height(30.dp)
+                    .pressClick(pressedScale = 0.94f) { scope.launch { state.checkUpdates() } }
                     .clip(RoundedCornerShape(15.dp))
                     .border(1.dp, AppColor.Divider, RoundedCornerShape(15.dp))
-                    .clickable { scope.launch { state.checkUpdates() } }
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -307,9 +308,9 @@ private fun SourceCard(
             Box(
                 Modifier
                     .height(26.dp)
+                    .pressClick(pressedScale = 0.92f, enabled = !source.testing, onClick = onTest)
                     .clip(RoundedCornerShape(14.dp))
                     .border(1.dp, if (source.testing) AppColor.Divider else testColor, RoundedCornerShape(14.dp))
-                    .clickable(enabled = !source.testing, onClick = onTest)
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.Center
             ) {
