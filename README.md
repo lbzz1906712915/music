@@ -90,7 +90,7 @@ music/
 装机包一律 `isDebuggable = false`：`debuggable=true` 会让 ART 走调试解释器、安装时不做 AOT 编译，Compose 首帧要现 JIT，冷启动头几秒必然发涩——上面那条「冷启动可交互 < 700ms」在 debuggable 包里根本不可能达到，改界面代码也改不好。
 
 - 默认值钉在 `app/build.gradle.kts` 的 `buildTypes.debug`（读 `-Pdebuggable`，缺省 `false`），任何人不得把缺省值改回 true。
-- 日常构建、装机、回归都用这一档；`guard_android_build_install(project=music)` 产出的就是它。
+- 日常构建、装机、回归都用这一档；`POST /v1/android/build`（body `{"project":"music"}`）产出的就是它。
 - 临时断点/布局检查：只在命令行加 `-Pdebuggable=true` 构建一次，用完立刻按默认参数重装。
 - 验收：`aapt2 dump xmltree app-debug.apk --file AndroidManifest.xml` 里 `<application>` 不带 `debuggable` 属性。
 - `androidx.compose.ui:ui-tooling` 不进装机包。
