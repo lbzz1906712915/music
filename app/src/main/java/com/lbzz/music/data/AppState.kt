@@ -20,6 +20,7 @@ import com.lbzz.music.playback.TuningController
 import com.lbzz.music.ui.common.configureCoverCache
 import com.lbzz.music.ui.common.deleteCoverCache
 import com.lbzz.music.source.LxEngine
+import com.lbzz.music.source.SourceLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -44,6 +45,8 @@ class AppState(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val engine = LxEngine(context)
+    /** 音源库：浏览远端监测清单、按需导入单个 .js。 */
+    val library = SourceLibrary(context)
     private val prefs = context.getSharedPreferences("music_state", Context.MODE_PRIVATE)
     private val known = linkedMapOf<String, Track>()
     /** 收藏歌曲的完整信息（按收藏先后），重启后不用等联网也能认出歌名和封面。 */
@@ -246,21 +249,7 @@ class AppState(private val context: Context) {
         private set
     var albumLoading by mutableStateOf(false)
         private set
-    var sources by mutableStateOf(
-        engine.scripts.map { spec ->
-            AudioSource(
-                id = spec.id,
-                name = spec.name,
-                version = spec.version,
-                note = spec.note,
-                // 关掉的音源记在本地，下次打开还是关的
-                enabled = spec.id !in prefs.getStringSet("disabled_sources", emptySet()).orEmpty(),
-                available = false,
-                platforms = emptyList(),
-                qualities = emptyList(),
-            )
-        }
-    )
+    var sources by mutableStateOf(ordered(sourceEntries(engine.scripts)))
         private set
 
     var searchQuery by mutableStateOf("")
@@ -339,6 +328,8 @@ class AppState(private val context: Context) {
     private var commentsHasMore = false
     private var commentJob: Job? = null
     var showSettings by mutableStateOf(false)
+    /** 音源库（全屏，含已导入音源折叠栏与全量清单）。 */
+    var showLibrary by mutableStateOf(false)
     var showRanking by mutableStateOf(false)
         private set
     var toast by mutableStateOf<String?>(null)
@@ -349,7 +340,7 @@ class AppState(private val context: Context) {
      */
     val panelOpen: Boolean
         get() = showQueue || showSettings || showLogin || showRanking || showDaily ||
-            showCharts || showAlbum || showLiked || showComments
+            showCharts || showAlbum || showLiked || showComments || showLibrary
 
     var rankings by mutableStateOf<List<RankItem>>(emptyList())
         private set
@@ -444,6 +435,108 @@ class AppState(private val context: Context) {
     val enabledCount: Int get() = sources.count { it.enabled }
     val availableCount: Int get() = sources.count { it.available }
 
+    // ---- 音源库：远端监测清单 + 按需导入 ----
+
+    /** 清单快照：优先落盘的联网结果，没有就用随包内置的那份。 */
+    var libraryCatalog by mutableStateOf(library.catalog())
+        private set
+    var libraryRefreshing by mutableStateOf(false)
+        private set
+
+    /** 正在下载的条目 id；同一时间只放一个，避免把站点打爆。 */
+    var libraryBusy by mutableStateOf<String?>(null)
+        private set
+    var libraryError by mutableStateOf<String?>(null)
+        private set
+
+    /** 子页面里的筛选：null 表示全部渠道。 */
+    var libraryChannel by mutableStateOf<String?>(null)
+    var libraryQuery by mutableStateOf("")
+
+    /** 已导入脚本的条目 id，界面据此画「移除 / 使用中」。 */
+    var libraryInstalled by mutableStateOf(library.installed().map { it.id }.toSet())
+        private set
+
+    val libraryEntries: List<SourceLibrary.Entry>
+        get() {
+            val q = libraryQuery.trim()
+            return libraryCatalog?.entries.orEmpty().filter { entry ->
+                val ch = libraryChannel
+                val byChannel = ch == null || entry.platforms.any { it.key == ch && it.ok }
+                val byQuery = q.isBlank() || entry.title.contains(q, true) ||
+                    entry.name.contains(q, true) || entry.description.contains(q, true) ||
+                    (entry.author?.contains(q, true) == true)
+                byChannel && byQuery
+            }
+        }
+
+    /** 拉一次线上监测结果并落盘；失败保留旧快照。 */
+    suspend fun refreshLibrary() {
+        if (libraryRefreshing) return
+        val current = libraryCatalog ?: return
+        libraryRefreshing = true
+        libraryError = null
+        val fresh = withContext(Dispatchers.IO) { library.refresh(current) }
+        libraryRefreshing = false
+        if (fresh != null) libraryCatalog = fresh
+        else libraryError = "刷新失败，仍在用上次的数据"
+    }
+
+    /** 导入：下载脚本 → 登记 → 直接把新源挂进引擎，不用重启。 */
+    suspend fun installLibrarySource(entry: SourceLibrary.Entry) {
+        if (libraryBusy != null) return
+        libraryBusy = entry.id
+        val ok = withContext(Dispatchers.IO) {
+            runCatching { library.install(entry) }.onFailure {
+                libraryError = it.message ?: "导入失败"
+            }.isSuccess
+        }
+        libraryBusy = null
+        if (!ok) {
+            showToast(libraryError ?: "导入失败")
+            return
+        }
+        libraryInstalled = library.installed().map { it.id }.toSet()
+        engine.addScripts(library.engineScripts())
+        syncSources()
+        showToast("已导入「${entry.title}」，正在加载")
+    }
+
+    fun removeLibrarySource(entryId: String) {
+        runCatching { library.uninstall(entryId) }
+        libraryInstalled = library.installed().map { it.id }.toSet()
+        // 引擎里的 iframe 已在跑，移除只从清单里消失；下次冷启动才彻底不加载
+        syncSources()
+        showToast("已移除，重启后不再加载")
+    }
+
+    private fun sourceEntries(specs: List<LxEngine.ScriptSpec>): List<AudioSource> {
+        val disabled = prefs.getStringSet("disabled_sources", emptySet()).orEmpty()
+        return specs.map { spec ->
+            AudioSource(
+                id = spec.id,
+                name = spec.name,
+                version = spec.version,
+                note = spec.note,
+                // 关掉的音源记在本地，下次打开还是关的
+                enabled = spec.id !in disabled,
+                available = false,
+                platforms = emptyList(),
+                qualities = emptyList(),
+            )
+        }
+    }
+
+    /** 导入/移除后把音源列表对齐引擎清单，已测过的结果尽量留着。 */
+    private fun syncSources() {
+        val existing = sources.associateBy { it.id }
+        sources = ordered(
+            engine.scripts.map { spec ->
+                existing[spec.id] ?: sourceEntries(listOf(spec)).first()
+            }
+        )
+    }
+
     init {
         // 先把本地存着的收藏曲目铺进 known，“我喜欢的音乐”才有名字和封面。
         configureCoverCache(context)
@@ -475,16 +568,27 @@ class AppState(private val context: Context) {
         }
         engine.onCaps = { caps ->
             engineReady = true
-            sources = sources.map { src ->
-                val cap = caps[src.id] ?: return@map src
-                src.copy(
-                    available = cap.sources.isNotEmpty(),
-                    platforms = cap.sources.map { it.uppercase() },
-                    qualities = cap.qualities.map { it.replace("k", "K") },
-                )
-            }
+            // 能力是逐个脚本回上来的：导入的脚本晚于内置脚本加载，
+            // 所以每次都要按 engine.scripts 对齐一遍，不能只 map 已有的那几条。
+            val known = sources.associateBy { it.id }
+            sources = ordered(
+                engine.scripts.map { spec ->
+                    val src = known[spec.id] ?: sourceEntries(listOf(spec)).first()
+                    val cap = caps[spec.id] ?: return@map src
+                    src.copy(
+                        available = cap.sources.isNotEmpty(),
+                        platforms = cap.sources.map { it.uppercase() },
+                        qualities = cap.qualities.map { it.replace("k", "K") },
+                    )
+                }
+            )
         }
         engine.start()
+        // 音源库导入过的脚本随引擎一起加载（清单里带 lib_ 前缀，和内置脚本并存）；
+        // sources 是在属性初始化时按（当时为空的）engine.scripts 生成的，这里必须重新对齐一次，
+        // 否则冷启动后音源管理页永远是空列表，导入过的音源要等下次导入才看得见。
+        runCatching { engine.addScripts(library.engineScripts()) }
+        syncSources()
         runCatching { attachTuning(player.audioSessionId) }
         // 同一进程里已经有界面实例在驱动播放器：先让它交还控制权并停掉落盘循环。
         // 否则两份状态各自监听同一个播放器、各自写 last_track，通知栏点回来就会显示成另一首。
@@ -2100,13 +2204,27 @@ class AppState(private val context: Context) {
         prefs.edit().putStringSet("disabled_sources", disabled).apply()
     }
 
-    fun moveSource(index: Int, delta: Int) {
-        val target = index + delta
-        if (index !in sources.indices || target !in sources.indices) return
-        val list = sources.toMutableList()
-        val item = list.removeAt(index)
-        list.add(target, item)
-        sources = list
+    /** 拖动排序落地：按给定 id 顺序重排并落盘，冷启动按存下的顺序还原。 */
+    fun reorderSources(ids: List<String>) {
+        if (ids.isEmpty()) return
+        val byId = sources.associateBy { it.id }
+        val next = ids.mapNotNull { byId[it] } + sources.filter { it.id !in ids }
+        if (next.map { it.id } == sources.map { it.id }) return
+        sources = next
+        prefs.edit().putString("source_order", next.joinToString(",") { it.id }).apply()
+    }
+
+    /** 本地存的音源顺序；没拖过就是空，保持引擎给的原始顺序。 */
+    private fun savedOrder(): List<String> =
+        prefs.getString("source_order", "").orEmpty().split(',').filter { it.isNotBlank() }
+
+    /** 按用户排过的顺序铺开，没登记的新音源接在末尾（stable sort 保留原相对顺序）。 */
+    private fun ordered(list: List<AudioSource>): List<AudioSource> {
+        if (list.size < 2) return list
+        val order = savedOrder()
+        if (order.isEmpty()) return list
+        val rank = order.withIndex().associate { (index, id) -> id to index }
+        return list.sortedBy { rank[it.id] ?: Int.MAX_VALUE }
     }
 
     suspend fun testSource(id: String) {
@@ -2204,6 +2322,29 @@ class AppState(private val context: Context) {
 
     fun closeSettings() {
         showSettings = false
+    }
+
+    /** 打开音源库（含已导入音源与管理）：先用落盘/内置快照立刻铺出来，再静默刷一次线上检测。 */
+    fun openLibrary() {
+        if (libraryCatalog == null) libraryCatalog = library.catalog()
+        libraryInstalled = library.installed().map { it.id }.toSet()
+        showLibrary = true
+        scope.launch { refreshLibrary() }
+    }
+
+    fun closeLibrary() {
+        showLibrary = false
+    }
+
+    /** 从设置抽屉点进音源库：先关抽屉，否则两层浮层叠着。 */
+    fun openSettingsAndLibrary() {
+        showSettings = false
+        openLibrary()
+    }
+
+    /** 提示条到点自动退场；页面侧也给一个显式清空的口子。 */
+    fun clearToast() {
+        toast = null
     }
 
     fun showToast(message: String) {

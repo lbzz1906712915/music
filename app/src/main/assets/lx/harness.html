@@ -34,13 +34,44 @@
     post('loaded', { id: id, ok: !!ok });
   };
 
-  // 每个脚本单独一个不可见 iframe，各自持有 globalThis.lx，互不覆盖、互不撞声明。
-  window.__lxLoad = function (id, asset) {
+  /**
+   * 每个脚本单独一个不可见 iframe，各自持有 globalThis.lx，互不覆盖、互不撞声明。
+   * payload: "a:<文件名>" 随包内置脚本（现在没有内置脚本，保留这条通道），
+   *          "b:"        音源库导入脚本，正文由第三个参数 code 传进来内联执行
+   * 源码不拼进 URL：脚本动辄几百 KB，hash 会被截断。
+   */
+  window.__lxLoad = function (id, payload, code) {
+    var external = payload.indexOf('b:') === 0;
     var f = document.createElement('iframe');
     f.style.display = 'none';
     f.setAttribute('data-id', id);
-    f.src = 'frame.html#' + encodeURIComponent(id + ':' + asset);
+    f.src = 'frame.html#' + encodeURIComponent(id + ':' + payload);
     frames[id] = f;
+
+    if (external) {
+      var done = false;
+      var inject = function () {
+        if (done) return;
+        var w = f.contentWindow;
+        if (!w || typeof w.__lxRunCode !== 'function') return;
+        done = true;
+        if (typeof code !== 'string' || code.length === 0) {
+          post('loaded', { id: id, ok: false });
+          return;
+        }
+        // 成功的 loaded 由 frame 里的 __lxRunCode 自己报回来，避免抢先上报
+        try { w.__lxRunCode(code); } catch (e) { post('loaded', { id: id, ok: false }); }
+      };
+      f.onload = inject;
+      // iframe 已缓存时 onload 可能不触发，补一个轮询
+      var tries = 0;
+      (function poll() {
+        if (done) return;
+        inject();
+        if (!done && ++tries < 150) setTimeout(poll, 40);
+      })();
+    }
+
     document.body.appendChild(f);
     post('harness', { ok: true, id: id });
     return true;

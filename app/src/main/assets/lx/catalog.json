@@ -1,0 +1,2466 @@
+{
+ "generatedAt": "2026-11-21T01:31:44.856Z",
+ "nextCheckAt": "2026-11-21T05:34:33.969Z",
+ "source": "https://anhe-player.loc.cc/sources-status.json",
+ "summary": {
+  "total": 41,
+  "available": 2,
+  "partial": 25,
+  "unavailable": 14,
+  "untested": 0,
+  "platformsOk": 76,
+  "platformsTested": 190
+ },
+ "channels": [
+  {
+   "key": "tx",
+   "name": "QQ音乐"
+  },
+  {
+   "key": "wy",
+   "name": "网易云"
+  },
+  {
+   "key": "kw",
+   "name": "酷我"
+  },
+  {
+   "key": "kg",
+   "name": "酷狗"
+  },
+  {
+   "key": "mg",
+   "name": "咪咕"
+  }
+ ],
+ "sources": [
+  {
+   "id": "a00d406ace",
+   "title": "幻音音源 v3",
+   "name": "幻音音源",
+   "version": "v3",
+   "author": "竹佀",
+   "category": "一般",
+   "description": null,
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:32:39.522Z",
+   "stats": {
+    "ok": 0,
+    "tested": 4,
+    "total": 4
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 560,
+     "error": "拉流网络失败：ENOTFOUND"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 850,
+     "error": "拉流网络失败：ENOTFOUND"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 272,
+     "error": "拉流网络失败：ENOTFOUND"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 1122,
+     "error": "咪咕找不到"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/a00d406ace.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "c640847dd4",
+   "title": "聚合API接口 (CF) v3",
+   "name": "聚合API接口 (CF)",
+   "version": "3",
+   "author": "t.me/JHMS_Channel",
+   "category": "一般",
+   "description": "v3",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:33:02.143Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 2515,
+     "error": "拉流失败：HTTP 404"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 899,
+     "error": "get url failed"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 841,
+     "error": "音源未返回播放地址"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 85,
+     "error": "get url failed"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 559,
+     "error": "TypeError: Cannot read properties of undefined (reading 'startsWith')"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/c640847dd4.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "9fa2b0e808",
+   "title": "念心音源 v1.0.2",
+   "name": "念心音源",
+   "version": "1.0.2",
+   "author": "念心小站",
+   "category": "一般",
+   "description": "音源更新，关注微信公众号: 念心小站",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:32:40.646Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 4659,
+     "error": "拉流失败：HTTP 520"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 3768,
+     "error": "拉流失败：HTTP 403"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 3088,
+     "error": "拉流失败：HTTP 520"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 3417,
+     "error": "拉流失败：HTTP 520"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 3993,
+     "error": "拉流失败：HTTP 520"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/9fa2b0e808.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "a0353aafa8",
+   "title": "gdstudio音乐源 v1.0.1（仅支持网易）",
+   "name": "gdstudio音乐源",
+   "version": "1.0.1",
+   "author": "lx-music",
+   "category": "一般",
+   "description": "通过 music-api.gdstudio.xyz 提供音乐播放链接",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:31:55.440Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 147,
+     "error": "Invalid search response；HTTP 403（music-api.gdstudio.xyz）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 162,
+     "error": "Invalid search response；HTTP 403（music-api.gdstudio.xyz）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 107,
+     "error": "Invalid search response；HTTP 403（music-api.gdstudio.xyz）"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 168,
+     "error": "Invalid search response；HTTP 403（music-api.gdstudio.xyz）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 165,
+     "error": "Invalid search response；HTTP 403（music-api.gdstudio.xyz）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/a0353aafa8.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "7ef81e4c9b",
+   "title": "Huibq v1.2.0",
+   "name": "Huibq_lxmusic源",
+   "version": "v1.2.0",
+   "author": "Huibq",
+   "category": "一般",
+   "description": "Github搜索“洛雪音乐音源”，禁止批量下载！",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:31:44.890Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 609,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 684,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 339,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 1048,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 1092,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/7ef81e4c9b.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-changqing",
+   "title": "ChangQing（长青）",
+   "name": "长青SVIP音源",
+   "version": "1.3.0",
+   "author": "SVIP",
+   "category": "在线",
+   "description": "音源更新，关注微信公众号: 元力菌",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:06.245Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 21760,
+     "error": "拉流失败：HTTP 522"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 22282,
+     "error": "拉流失败：HTTP 522"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 11488,
+     "error": "拉流失败：HTTP 522"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 21867,
+     "error": "拉流失败：HTTP 522"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 22272,
+     "error": "拉流失败：HTTP 522"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/changqing.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-flower",
+   "title": "Flower",
+   "name": "野花🌷",
+   "version": "1",
+   "author": null,
+   "category": "在线",
+   "description": null,
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:12.376Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 193,
+     "error": "音源请求失败；HTTP 404（97.64.37.235）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 143,
+     "error": "音源请求失败；HTTP 404（97.64.37.235）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 98,
+     "error": "音源请求失败；HTTP 404（97.64.37.235）"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 144,
+     "error": "音源请求失败；HTTP 404（97.64.37.235）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 196,
+     "error": "音源请求失败；HTTP 404（97.64.37.235）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/flower.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-grass",
+   "title": "Grass",
+   "name": "野草🌾",
+   "version": "1",
+   "author": null,
+   "category": "在线",
+   "description": null,
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:12.731Z",
+   "stats": {
+    "ok": 0,
+    "tested": 1,
+    "total": 1
+   },
+   "platforms": [
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 46,
+     "error": "音源请求失败；HTTP 404（97.64.37.235）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/grass.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-huanyin",
+   "title": "HuanYin（幻音）",
+   "name": "幻音音源",
+   "version": "v3",
+   "author": "竹佀",
+   "category": "在线",
+   "description": null,
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:12.899Z",
+   "stats": {
+    "ok": 0,
+    "tested": 4,
+    "total": 4
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 828,
+     "error": "拉流网络失败：ENOTFOUND"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 828,
+     "error": "拉流网络失败：ENOTFOUND"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 658,
+     "error": "拉流网络失败：ENOTFOUND"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 1893,
+     "error": "咪咕找不到"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/huanyin.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-huibq",
+   "title": "Huibq",
+   "name": "Huibq_lxmusic源",
+   "version": "v1.2.0",
+   "author": "Huibq",
+   "category": "在线",
+   "description": "Github搜索“洛雪音乐音源”，禁止批量下载！",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:14.814Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 540,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 549,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 778,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 571,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 557,
+     "error": "unknow error；HTTP 503（lxmusicapi.onrender.com）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/huibq.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-ikun",
+   "title": "ikun",
+   "name": "ikun音源",
+   "version": "v22",
+   "author": "ikunshare",
+   "category": "在线",
+   "description": null,
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:15.609Z",
+   "stats": {
+    "ok": 0,
+    "tested": 2,
+    "total": 3
+   },
+   "platforms": [
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 252,
+     "error": "fetch failed；ENOTFOUND（api.ikunshare.com）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 91,
+     "error": "fetch failed；ENOTFOUND（api.ikunshare.com）"
+    },
+    {
+     "key": "git",
+     "name": "git",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/ikun.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-juhe",
+   "title": "JuheApi（聚合）",
+   "name": "聚合API接口 (CF)",
+   "version": "3",
+   "author": "lerd",
+   "category": "在线",
+   "description": "v3",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:15.881Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 2824,
+     "error": "拉流失败：HTTP 404"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 104,
+     "error": "get url failed"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 1444,
+     "error": "音源未返回播放地址"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 89,
+     "error": "get url failed"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 988,
+     "error": "TypeError: Cannot read properties of undefined (reading 'startsWith')"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/juhe.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-sixyin",
+   "title": "SixYin",
+   "name": "六音音源",
+   "version": "v1.2.1",
+   "author": "六音",
+   "category": "在线",
+   "description": "v1.2.1 如失效请前往 www.sixyin.com 下载最新版本",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:26.366Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 4033,
+     "error": "音源未返回播放地址"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 2637,
+     "error": "failed"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 1282,
+     "error": "failed；HTTP 403（mobi.kuwo.cn）"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 6132,
+     "error": "音源未返回播放地址"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 3058,
+     "error": "音源未返回播放地址"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/sixyin.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "5887910f2d",
+   "title": "maflya-lx-音源",
+   "name": "⭐maflya-lx-音源",
+   "version": "✈️TG频道@flymaf",
+   "author": null,
+   "category": "标准",
+   "description": "⭐永久官网https://maflya.com",
+   "status": "unavailable",
+   "checkedAt": "2026-11-21T01:34:03.644Z",
+   "stats": {
+    "ok": 0,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 5654,
+     "error": "拉流失败：HTTP 520"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 3629,
+     "error": "拉流失败：HTTP 520"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 2284,
+     "error": "拉流失败：HTTP 520"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 5132,
+     "error": "拉流失败：HTTP 520"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 3886,
+     "error": "拉流失败：HTTP 520"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/5887910f2d.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "ad23fdca50",
+   "title": "安妮独家音源 v5",
+   "name": "安妮独家音源",
+   "version": "v5",
+   "author": null,
+   "category": "优质",
+   "description": "公益api收集整理by电狗，QQ群912385038",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:53.227Z",
+   "stats": {
+    "ok": 1,
+    "tested": 4,
+    "total": 4
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 4038,
+     "error": "当前版本已停止服务，请升级到最新版本后重试"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 1689,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 933,
+     "error": "parameter error"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 3787,
+     "error": "当前版本已停止服务，请升级到最新版本后重试"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/ad23fdca50.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "625b3e58c1",
+   "title": "独家音源-v7",
+   "name": "独家音源",
+   "version": "7",
+   "author": "w",
+   "category": "优质",
+   "description": "后续更新，请关注微信公众号: 洛雪科技",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:57.267Z",
+   "stats": {
+    "ok": 2,
+    "tested": 5,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 1834,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 2246,
+     "error": "unknow error；HTTP 502（88.lxmusic.xn--fiqs8s）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 980,
+     "error": "unknow error；HTTP 502（88.lxmusic.xn--fiqs8s）"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 5568,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 1661,
+     "error": "get music url failed"
+    },
+    {
+     "key": "local",
+     "name": "本地",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/625b3e58c1.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "2e8e5efc47",
+   "title": "回避聚合V0.0.1",
+   "name": "回避聚合 (HuiBi Aggregate)",
+   "version": "0.0.1",
+   "author": "回避",
+   "category": "优质",
+   "description": "融合多源之精华，全平台母带/全景声，智能缓存+并发/顺序Fallback，支持酷我代理解密、ChKSz API。",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:42.268Z",
+   "stats": {
+    "ok": 4,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 10371,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2785,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 415,
+     "error": "拉流失败：HTTP 400"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 1584,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 9938,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/2e8e5efc47.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "db1633ebdc",
+   "title": "裤佬SVIP音源(二改整合版) v3.0.0",
+   "name": "👖裤佬SVIP音源(二改整合版)",
+   "version": "v3.0.0 | 2026-08-19",
+   "author": "裤佬 | 安妮 | 星海",
+   "category": "优质",
+   "description": "基于安妮独家音源v4 + 星海音乐源v3.2.12 重构，替代原不稳定版本",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:59.222Z",
+   "stats": {
+    "ok": 4,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 3524,
+     "error": "拉流失败：HTTP 404"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 1802,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 2100,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 1635,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 2191,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/db1633ebdc.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "54480a6344",
+   "title": "墨澜音乐源v2.3.8",
+   "name": "墨澜聚合音源",
+   "version": "2.3.8",
+   "author": "白姬9527(2449067834)",
+   "category": "优质",
+   "description": "全平台支持flac，qq/wy/kw/kg/mg支持母带，新增汽水音乐",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:52.646Z",
+   "stats": {
+    "ok": 5,
+    "tested": 6,
+    "total": 8
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 493,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2305,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 1773,
+     "error": "所有后端均失败（共2个） HelloWorld KW 主API: HelloWorld KW 主API: 不支持音质 HelloWorld KW 备用API: HelloWorld KW 备用API: 获取URL失败(上游返回非200): {\"code\":4011,\"data\":{\"format\":\"None\",\"sig\":\"None\",\"url\":\"None\"},\"msg\":\"parameter error\"}"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 4764,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 6528,
+     "error": null
+    },
+    {
+     "key": "qs",
+     "name": "汽水",
+     "declared": true,
+     "ok": true,
+     "ms": 4894,
+     "error": null
+    },
+    {
+     "key": "sd",
+     "name": "sd",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    },
+    {
+     "key": "joox",
+     "name": "joox",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/54480a6344.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "650f22588d",
+   "title": "HelloWorld音源(中秋快乐)",
+   "name": "𝖧౿ᥣᥣ𝗈 Ԝ𝗈𝗋ᥣᑯ",
+   "version": "260925",
+   "author": "hello world",
+   "category": "优质",
+   "description": "每天都要开心哦,无论如何...",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:34.220Z",
+   "stats": {
+    "ok": 4,
+    "tested": 5,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 19003,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 1521,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 477,
+     "error": "所有API均失败(128k) [resolve-url:不支持128k | mobi.s:响应中未找到有效链接]"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 2513,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 5843,
+     "error": null
+    },
+    {
+     "key": "local",
+     "name": "本地",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/650f22588d.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "315819a926",
+   "title": "xinghai-music-sourcev2.3.20",
+   "name": "星海音乐源",
+   "version": "v3.2.20",
+   "author": "万去了了 / 科学大魔王",
+   "category": "优质",
+   "description": "GDAPI | 聚合 | ChKSz API | 全平台支持 24bit FLAC，网易、酷狗、QQ 最高支持母带｜建议与反馈：https://yy1.zddyr.top/survey.php?k=192ee708d4721bc9077f8f1738296c1b",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:38.076Z",
+   "stats": {
+    "ok": 5,
+    "tested": 6,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 2029,
+     "error": "后端失败: 该音源仅支持当前已授权的客户端访问，请使用星海 App 或网页端"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2100,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 3499,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 1942,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 2980,
+     "error": null
+    },
+    {
+     "key": "qs",
+     "name": "汽水",
+     "declared": true,
+     "ok": true,
+     "ms": 4185,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/315819a926.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "2ddb3474ec",
+   "title": "非常刀 v5",
+   "name": "非常刀",
+   "version": "v5",
+   "author": "群主要进去",
+   "category": "一般",
+   "description": "聚合音源，进群链接 https://t.me/gydjlfk",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:15.737Z",
+   "stats": {
+    "ok": 1,
+    "tested": 6,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 4875,
+     "error": "所有音源均失败；HTTP 404（music.nxinxz.com）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 22337,
+     "error": "所有音源均失败；HTTP 404（music.nxinxz.com）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 1767,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 2481,
+     "error": "所有音源均失败；HTTP 404（music.nxinxz.com）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 5393,
+     "error": "所有音源均失败；HTTP 404（music.nxinxz.com）"
+    },
+    {
+     "key": "qs",
+     "name": "汽水",
+     "declared": true,
+     "ok": false,
+     "ms": 2165,
+     "error": "所有音源均失败"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/2ddb3474ec.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "6f5ceaed60",
+   "title": "轻量音源_多源并行（酷我哇网易云无损+其他mp3）",
+   "name": "轻量音源（四平台多源并行）",
+   "version": "2.1.0",
+   "author": "本地定制",
+   "category": "一般",
+   "description": "QQ/网易/酷狗/酷我多线路并发取链，谁先通过音频头校验用谁；含超时取消与冷却。",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:10.292Z",
+   "stats": {
+    "ok": 3,
+    "tested": 4,
+    "total": 4
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 4604,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 3144,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 3424,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 5442,
+     "error": "当前歌曲未找到可播链接：kg-mobile:128k: 酷狗 playInfo 没有返回播放地址；kg-webapi:128k: 酷狗接口没有返回播放地址；same-song:wwwweb:128k: 没有找到歌名、歌手和版本一致的备用歌曲；same-song:kuwo-direct:128k: 没有找到歌名、歌手和版本一致的备用歌曲；wwwweb:kg:128k: 返回的是短片段或提示音"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/6f5ceaed60.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "b63bd95c38",
+   "title": "全豆要-聚合音源-V4.1（酷狗挂了）",
+   "name": "全豆要[聚合音源]",
+   "version": "v4.1",
+   "author": "全豆要 and Gemini优化 Toskysun去混淆 TZB679兼容性处理，修复部分平台播放无法获取链接语音问题",
+   "category": "一般",
+   "description": "迭代4.1版本，聚合 星海/溯音/念心/长青/歌一刀专属汽水音乐，多链路自动回退",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:32:31.232Z",
+   "stats": {
+    "ok": 2,
+    "tested": 5,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 3945,
+     "error": "拉流失败：HTTP 403"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 3572,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 1778,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 3435,
+     "error": "拉流返回非音频内容（application/json; charset=utf-8）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 5530,
+     "error": "拉流失败：HTTP 404"
+    },
+    {
+     "key": "qsvip",
+     "name": "QQ SVIP",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/b63bd95c38.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "e4927e850e",
+   "title": "收集の聚合接口",
+   "name": "收集の聚合接口(LX版)",
+   "version": "1.0.0-beta",
+   "author": "QZ",
+   "category": "一般",
+   "description": "聚合接口-来源于网络 整理:QZ",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:32:44.873Z",
+   "stats": {
+    "ok": 1,
+    "tested": 3,
+    "total": 3
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 1192,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 581,
+     "error": "音源请求失败；HTTP 521（api.cenguigui.cn）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 10435,
+     "error": "音源请求失败；UND_ERR_CONNECT_TIMEOUT（kw-api.cenguigui.cn）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/e4927e850e.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "a4ad0fc396",
+   "title": "溯音音源_v1",
+   "name": "溯音音源",
+   "version": "v1",
+   "author": "竹佀",
+   "category": "一般",
+   "description": "集成QQ、网易、酷我、咪咕音乐平台 ，QQ群1078955749",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:32:55.312Z",
+   "stats": {
+    "ok": 1,
+    "tested": 4,
+    "total": 4
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 4887,
+     "error": "所有音质尝试均失败；HTTP 404（oiapi.net）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 2126,
+     "error": "获取失败"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 1621,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 1158,
+     "error": "未找到咪咕音乐链接"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/a4ad0fc396.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "b769c1984b",
+   "title": "统一音乐源",
+   "name": "统一音乐源",
+   "version": "1.0.0",
+   "author": "脚本作者：7878gyc API提供者：GDSTUDIO",
+   "category": "一般",
+   "description": "基于GD音乐台（music.gdstudio.xyz）的通用音乐源",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:00.862Z",
+   "stats": {
+    "ok": 1,
+    "tested": 2,
+    "total": 2
+   },
+   "platforms": [
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 1178,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 722,
+     "error": "所有音质尝试均失败；HTTP 400（music-api.gdstudio.xyz）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/b769c1984b.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "09382b4b05",
+   "title": "稳定版音源 v1.0.3",
+   "name": "稳定版音源 v1.0.3",
+   "version": "1.0.3",
+   "author": "LX",
+   "category": "一般",
+   "description": "多平台稳定获取播放链接，无调试日志",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:00.201Z",
+   "stats": {
+    "ok": 1,
+    "tested": 3,
+    "total": 3
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 1174,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 2107,
+     "error": "音源请求失败；HTTP 404（api.injahow.cn）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 10087,
+     "error": "音源请求失败；UND_ERR_CONNECT_TIMEOUT（kw-api.cenguigui.cn）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/09382b4b05.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "2f0663b30a",
+   "title": "西瓜聚合",
+   "name": "西瓜聚合源",
+   "version": "v1.40",
+   "author": "整合自多个音源",
+   "category": "一般",
+   "description": "聚合星海/溯音/CHKSZ/长青/念心/Huibq等10+API后端，多源自动回退",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:33:04.707Z",
+   "stats": {
+    "ok": 2,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 3246,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 29511,
+     "error": "所有音源均失败: CHKSZ所有音质失败; HTTP 403; 溯音163获取失败; 长青SVIP: HTTP 404; 收集聚合: HTTP 521; 念心SVIP: HTTP 404; 星海备: 请求错误: fetch failed; Huibq: HTTP 503; HYWmusic: 请求错误: fetch failed; fish-music: fish-music获取失败; 汽水VIP: HTTP 404；HTTP 404（api.vsaa.cn）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 1474,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 3441,
+     "error": "所有音源均失败: HTTP 500; 长青未返回URL; zrcdy所有搜索词失败; HTTP 404; HTTP 403; 请求错误: fetch failed; HTTP 503; 请求错误: fetch failed; fish-music获取失败；HTTP 404（music.nxinxz.com）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 6514,
+     "error": "所有音源均失败: HTTP 403; 溯音咪咕失败; HTTP 404; 念心SVIP: HTTP 404; 星海备: 请求错误: fetch failed; Huibq: HTTP 503; HYWmusic: 请求错误: fetch failed; fish-music: fish-music获取失败；ENOTFOUND（music.bxa241d4.shop）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/2f0663b30a.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "5b1c5dcdb2",
+   "title": "屿溪终章修复V1",
+   "name": "屿溪-终章（修复版）",
+   "version": "0.1.0",
+   "author": "屿溪（接口修复：Kodi）",
+   "category": "一般",
+   "description": "山水两相离，此篇至终章",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:32:36.772Z",
+   "stats": {
+    "ok": 3,
+    "tested": 4,
+    "total": 4
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 2748,
+     "error": "无可用播放链接：QQ 无播放权限(104003)；HTTP 403（yy.zddyr.top）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 598,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 2465,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 1235,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/5b1c5dcdb2.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "2305d53240",
+   "title": "aya音源v1.0.2（QQ无法下载）",
+   "name": "aya `https://t.me/aya_app_tool`",
+   "version": "v1.0.2",
+   "author": "aya `https://t.me/aya_app_tool`",
+   "category": "一般",
+   "description": "aya `https://t.me/aya_app_tool`",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:31:45.993Z",
+   "stats": {
+    "ok": 2,
+    "tested": 4,
+    "total": 4
+   },
+   "platforms": [
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 3181,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 1839,
+     "error": "fetch failed；ETIMEDOUT（nmobi.kuwo.cn）"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 2728,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 1827,
+     "error": "咪咕接口无基础128k播放地址"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/2305d53240.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "648d5f515a",
+   "title": "fish-music1.9.0",
+   "name": "fish_music",
+   "version": "1.9.0",
+   "author": "大鱼吃小鱼",
+   "category": "一般",
+   "description": "交流群组:https://t.me/yus_share",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:31:49.229Z",
+   "stats": {
+    "ok": 3,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 4199,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 3616,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 2745,
+     "error": "kw nuoweida failed: This resource is not available in your region or country due to copyright protection"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 4446,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 6174,
+     "error": "HTTP 401；HTTP 401（api.xunhuisi.store）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/648d5f515a.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "22336a5ad6",
+   "title": "HYWmusic_公益版V1.2.0",
+   "name": "HYWmusic_公益版",
+   "version": "v1.2.0",
+   "author": "Ryn",
+   "category": "一般",
+   "description": "qq群：1094095648；965503129",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:31:44.858Z",
+   "stats": {
+    "ok": 3,
+    "tested": 6,
+    "total": 9
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 21164,
+     "error": "QQ音乐所有音源均获取失败；HTTP 500（103.79.184.97）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 4499,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 3945,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 15080,
+     "error": "酷狗音源暂时不可用（平台熔断保护中，通常 1-3 分钟内自动恢复）；HTTP 500（103.79.184.97）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 28185,
+     "error": "拉流网络失败：The operation was aborted due to timeout"
+    },
+    {
+     "key": "qs",
+     "name": "汽水",
+     "declared": true,
+     "ok": true,
+     "ms": 5240,
+     "error": null
+    },
+    {
+     "key": "bili",
+     "name": "B 站",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    },
+    {
+     "key": "ytb",
+     "name": "YouTube",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    },
+    {
+     "key": "xm",
+     "name": "喜马拉雅",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/22336a5ad6.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "e4baddc775",
+   "title": "lx-玉宁熙1.2.5",
+   "name": "lx-玉宁熙-Pro",
+   "version": "v1.2.5",
+   "author": "ynx(2363768762)",
+   "category": "一般",
+   "description": "禁止批量下载 2秒内最多4次请求",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:31:55.613Z",
+   "stats": {
+    "ok": 2,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 9220,
+     "error": "QQ音乐接口无可用地址；HTTP 403（v.yuafeng.cn）"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2293,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 1692,
+     "error": "This resource is not available in your region or country due to copyright protection"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 2143,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 2186,
+     "error": "咪咕音源获取地址失败：请求限流：2秒内仅允许4次播放解析请求，请稍后再试"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/e4baddc775.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "d8bae94520",
+   "title": "stellarwave-v0.0.14",
+   "name": "新星澜音乐源",
+   "version": "0.0.14",
+   "author": "曦&無名&云汀（Miao-moe）",
+   "category": "一般",
+   "description": "聚合五平台多后端自动兜底的自定义音源",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:32:04.863Z",
+   "stats": {
+    "ok": 2,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 22536,
+     "error": "拉流失败：HTTP 404"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2322,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 1231,
+     "error": "拉流失败：HTTP 400"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 10413,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 40002,
+     "error": "请求超时（20 秒）"
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/d8bae94520.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "89b501e4bd",
+   "title": "stellarwave-v4.0.2",
+   "name": "星澜聚合音源 (StellarWave)",
+   "version": "v4.0.2",
+   "author": "星澜团队",
+   "category": "一般",
+   "description": "星澜 v4.0.2 与墨澜 v2.3.6 融合版：落月 QQ 主线路 + 云记（海堂）/HYWmusic/星海/念心等备用后端，支持母带/全景声/汽水音乐",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:32:13.073Z",
+   "stats": {
+    "ok": 5,
+    "tested": 6,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 14828,
+     "error": "拉流失败：HTTP 404"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2439,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 4604,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 7158,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 18155,
+     "error": null
+    },
+    {
+     "key": "qs",
+     "name": "汽水",
+     "declared": true,
+     "ok": true,
+     "ms": 4249,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/89b501e4bd.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-lx",
+   "title": "LX",
+   "name": "独家音源",
+   "version": "7",
+   "author": "w",
+   "category": "在线",
+   "description": "后续更新，请关注微信公众号: 洛雪科技",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:34:18.773Z",
+   "stats": {
+    "ok": 2,
+    "tested": 5,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 1389,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": false,
+     "ms": 1330,
+     "error": "unknow error；HTTP 502（88.lxmusic.xn--fiqs8s）"
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": false,
+     "ms": 987,
+     "error": "unknow error；HTTP 502（88.lxmusic.xn--fiqs8s）"
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 1173,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 1424,
+     "error": "get music url failed"
+    },
+    {
+     "key": "local",
+     "name": "本地",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/lx.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-qdy",
+   "title": "QDY",
+   "name": "全豆要[聚合音源]",
+   "version": "9.3 93特供版 DeepSeek优化",
+   "author": "全豆要 and Gemini优化 Toskysun去混淆 TZB679兼容性处理",
+   "category": "在线",
+   "description": "迭代9.3版本，聚合 星海/溯音/念心/长青/歌一刀专属汽水音乐，多链路自动回退",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:34:20.902Z",
+   "stats": {
+    "ok": 2,
+    "tested": 5,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 5370,
+     "error": "拉流失败：HTTP 403"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2964,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 1418,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": false,
+     "ms": 4986,
+     "error": "拉流返回非音频内容（application/json; charset=utf-8）"
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": false,
+     "ms": 4314,
+     "error": "拉流失败：HTTP 404"
+    },
+    {
+     "key": "qsvip",
+     "name": "QQ SVIP",
+     "declared": true,
+     "ok": false,
+     "ms": null,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/qdy.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "remote-xinghai",
+   "title": "XingHai（星海）",
+   "name": "星海音乐源",
+   "version": "v3.2.18",
+   "author": "万去了了 / 科学大魔王",
+   "category": "在线",
+   "description": "GDAPI | 聚合 | ChKSz API | 全平台支持 24bit FLAC，网易、酷狗、QQ 最高支持母带｜建议与反馈：https://yy.zddyr.top/survey.php?k=192ee708d4721bc9077f8f1738296c1b",
+   "status": "partial",
+   "checkedAt": "2026-11-21T01:34:28.988Z",
+   "stats": {
+    "ok": 5,
+    "tested": 6,
+    "total": 6
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": false,
+     "ms": 3070,
+     "error": "后端失败: 该音源仅支持当前已授权的客户端访问，请使用星海 App 或网页端"
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 3049,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 4251,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 3232,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 3931,
+     "error": null
+    },
+    {
+     "key": "qs",
+     "name": "汽水",
+     "declared": true,
+     "ok": true,
+     "ms": 4839,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/remote/xinghai.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "048bce00df",
+   "title": "杰翔聚合音源V2.3.0（QQ用不了）",
+   "name": "杰翔聚合音源",
+   "version": "2.3.0",
+   "author": "https://qm.qq.com/cgi-bin/qm/qr?k=dEBGYbmu1lIRp7bAgHFim0W1uDsYl9v5&jump_from=webapi&authKey=fmTG96MhfqDQ5KARA/OvnuWAigCAloClvYhtSiEQd0jQneXmGons54BwlAh1+bUi",
+   "category": "一般",
+   "description": "全平台支持flac，wy，qq，kw，kg支持母带",
+   "status": "available",
+   "checkedAt": "2026-11-21T01:32:48.334Z",
+   "stats": {
+    "ok": 5,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 3814,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2778,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 2348,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 3121,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 12516,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/048bce00df.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  },
+  {
+   "id": "f600412fe0",
+   "title": "lx-source",
+   "name": "豆包定制[聚合音源]",
+   "version": "11.11 接口满编版",
+   "author": "豆包定制",
+   "category": "标准",
+   "description": "v11.11接口满编版：溯音酷我128k恢复(10-15实测Range 206可播)，kw 128k五路兜底(溯音酷我/星海后端/酷我官方/长青/念心)满编；探测歌曲池轮换(晴天/海阔天空/稻香)防单曲被风控误判；v11.10双音质分域探测/音质校验/音质优先保持",
+   "status": "available",
+   "checkedAt": "2026-11-21T01:34:02.750Z",
+   "stats": {
+    "ok": 5,
+    "tested": 5,
+    "total": 5
+   },
+   "platforms": [
+    {
+     "key": "tx",
+     "name": "QQ音乐",
+     "declared": true,
+     "ok": true,
+     "ms": 3119,
+     "error": null
+    },
+    {
+     "key": "wy",
+     "name": "网易云",
+     "declared": true,
+     "ok": true,
+     "ms": 2862,
+     "error": null
+    },
+    {
+     "key": "kw",
+     "name": "酷我",
+     "declared": true,
+     "ok": true,
+     "ms": 3217,
+     "error": null
+    },
+    {
+     "key": "kg",
+     "name": "酷狗",
+     "declared": true,
+     "ok": true,
+     "ms": 3430,
+     "error": null
+    },
+    {
+     "key": "mg",
+     "name": "咪咕",
+     "declared": true,
+     "ok": true,
+     "ms": 3283,
+     "error": null
+    }
+   ],
+   "url": "https://anhe-player.loc.cc/sources/f600412fe0.js",
+   "monitor": "https://anhe-player.loc.cc/sources/"
+  }
+ ]
+}

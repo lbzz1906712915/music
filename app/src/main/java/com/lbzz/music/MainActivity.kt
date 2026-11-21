@@ -15,6 +15,8 @@ import androidx.core.view.WindowCompat
 import com.lbzz.music.ui.MusicApp
 import com.lbzz.music.ui.theme.MusicTheme
 import com.lbzz.music.update.UpdateCenter
+import com.lbzz.guard.components.FathomFonts
+import com.lbzz.guard.components.FathomThemeState
 
 class MainActivity : ComponentActivity() {
 
@@ -30,10 +32,15 @@ class MainActivity : ComponentActivity() {
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
         WindowCompat.getInsetsController(window, window.decorView).apply {
-            isAppearanceLightStatusBars = true
-            isAppearanceLightNavigationBars = true
+            // 整屏压在封面光晕上，系统栏图标一律浅色（深色图标在光晕上看不清）
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
         }
         requestNotificationPermission()
+        // 组件库（:gallery:components）取色走 FathomThemeState：聆整屏都压在封面光晕上，
+        // 取透明档——卡片、抽屉、浮层只留一层玻璃，背景从下面透上来。
+        FathomFonts.init(applicationContext)
+        FathomThemeState.applyTransparent()
         setContent {
             MusicTheme {
                 MusicApp(openRequest = openRequest.intValue)

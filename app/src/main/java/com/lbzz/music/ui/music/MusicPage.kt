@@ -22,10 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PlayArrow
@@ -46,15 +43,22 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AlbumItem
+import com.lbzz.guard.components.FathomSegmented
+import com.lbzz.guard.components.FathomSpace
+import com.lbzz.guard.components.FathomInput
+import com.lbzz.guard.components.FathomButtonTone
+import com.lbzz.guard.components.FathomButtonSize
+import com.lbzz.guard.components.FathomButton
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.RankItem
 import com.lbzz.music.data.Track
@@ -107,15 +111,12 @@ fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> U
             HomeFeed(state = state, isTablet = isTablet)
         } else {
             // 搜索：单曲 / 专辑 两个页签，结果直接顶到搜索框下面
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(26.dp)
-            ) {
-                SearchTab("单曲", searchTab == 0) { searchTab = 0 }
-                SearchTab("专辑", searchTab == 1) { searchTab = 1 }
-            }
+            FathomSegmented(
+                items = listOf("单曲", "专辑"),
+                selected = if (searchTab == 0) "单曲" else "专辑",
+                onSelect = { searchTab = if (it == "单曲") 0 else 1 },
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+            )
             Spacer(Modifier.height(8.dp))
             LaunchedEffect(searchTab, state.searchQuery) {
                 if (searchTab == 1) state.ensureAlbums()
@@ -252,31 +253,6 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun SearchTab(label: String, selected: Boolean, onClick: () -> Unit) {
-    Column(
-        Modifier
-            .pressClick(onClick = onClick)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Text(
-            label,
-            fontSize = 15.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) Color.White else Color.White.copy(alpha = 0.4f)
-        )
-        Spacer(Modifier.height(4.dp))
-        Box(
-            Modifier
-                .width(18.dp)
-                .height(2.dp)
-                .clip(RoundedCornerShape(1.dp))
-                .background(if (selected) AppColor.Accent else Color.Transparent)
-        )
     }
 }
 
@@ -442,50 +418,30 @@ private fun SearchBar(
     onSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .height(38.dp)
-            .clip(RoundedCornerShape(18.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Filled.Search, null, Modifier.size(17.dp), tint = Color.White.copy(alpha = 0.4f))
-        Spacer(Modifier.width(8.dp))
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text("搜索歌曲、歌手", fontSize = 14.sp, color = Color.White.copy(alpha = 0.4f))
-            }
-            BasicTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                singleLine = true,
-                textStyle = TextStyle(fontSize = 14.sp, color = Color.White),
-                cursorBrush = SolidColor(AppColor.Accent),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { onSearch() }),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
+    // 搜索结果跟着 state 里的 query 走，这里只把它镜像成 TextFieldState；
+    // 输入框的胶囊形、渐隐、限高都由组件库 FathomInput 负责，页面不再手拼 BasicTextField
+    val field = rememberTextFieldState(query)
+    LaunchedEffect(query) {
+        if (field.text.toString() != query) field.setTextAndPlaceCursorAtEnd(query)
+    }
+    LaunchedEffect(field) {
+        snapshotFlow { field.text.toString() }.collect { if (it != query) onQueryChange(it) }
+    }
+    Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        FathomInput(
+            state = field,
+            placeholder = "搜索歌曲、歌手",
+            maxLines = 1,
+            onImeSend = onSearch,
+            modifier = Modifier.weight(1f)
+        )
         if (query.isNotEmpty()) {
-            Box(
-                Modifier
-                    .size(24.dp)
-                    .pressClick { onQueryChange("") },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("×", fontSize = 17.sp, color = Color.White.copy(alpha = 0.4f))
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                "搜索",
-                fontSize = 13.sp,
-                color = AppColor.Accent,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .pressClick(onClick = onSearch)
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            Spacer(Modifier.width(FathomSpace.xs))
+            FathomButton(
+                text = "搜索",
+                onClick = onSearch,
+                size = FathomButtonSize.Small,
+                tone = FathomButtonTone.Transparent
             )
         }
     }

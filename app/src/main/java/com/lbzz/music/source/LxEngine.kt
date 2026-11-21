@@ -23,10 +23,32 @@ import java.util.zip.GZIPInputStream
  * LX 音源脚本运行时：一个不可见 WebView 里跑官方 lx 脚本，脚本的网络请求经
  * @JavascriptInterface 回到 Kotlin 用 HttpURLConnection 执行，避免在 JS 里做跨域请求。
  * 每个脚本独立注入一份 globalThis.lx，互不覆盖事件处理。
+ *
+ * 脚本来源两种：随包内置的 assets/lx 下脚本（asset 名），以及「音源库」导入到
+ * filesDir/lx_sources/&lt;id&gt;.js 的整条路径（codePath）。后者导入后可直接加载，不用重启。
  */
 class LxEngine(private val context: Context) {
 
-    data class ScriptSpec(val id: String, val name: String, val version: String, val asset: String, val note: String)
+    /**
+     * @param asset assets/lx 下的文件名；导入脚本为 null
+     * @param codePath 导入脚本在 filesDir 里的绝对路径；内置脚本为 null
+     */
+    data class ScriptSpec(
+        val id: String,
+        val name: String,
+        val version: String,
+        val asset: String?,
+        val note: String,
+        val codePath: String? = null,
+    ) {
+        /**
+         * 交给 frame.html 的 payload。内置脚本传文件名走 android_asset；
+         * 导入脚本传 "b:"，源码由 [LxEngine] 另外读出来推给 iframe 内联执行。
+         * 源码不塞 URL：导入脚本动辄几百 KB，hash 太长会被截断。
+         */
+        val framePayload: String
+            get() = if (codePath.isNullOrBlank()) "a:$asset" else "b:"
+    }
 
     data class Caps(val sources: List<String>, val qualities: List<String>)
 
@@ -38,14 +60,18 @@ class LxEngine(private val context: Context) {
     private val caps = linkedMapOf<String, Caps>()
     private val pending = mutableMapOf<Long, CompletableDeferred<JSONObject>>()
     private val loads = mutableMapOf<String, CompletableDeferred<Boolean>>()
+    private val loaded = mutableSetOf<String>()
     private var seq = 0L
     private var started = false
 
-    val scripts = listOf(
-        ScriptSpec("fish", "fish_music", "1.9.0", "fish.js", "酷我·网易·QQ·酷狗·咪咕"),
-        ScriptSpec("changqing", "长青SVIP音源", "1.3.0", "changqing.js", "网易·QQ·酷狗·酷我·咪咕"),
-        ScriptSpec("feichangdao", "非常道音源", "5", "feichangdao.js", "多平台聚合"),
-    )
+    /**
+     * 随包内置音源（已清空）。
+     *
+     * 2026-11-21 用户定：fish / 长青 / 非常刀 三个不再常驻，音源一律从音源库按需导入——
+     * 它们都在监测站清单里（648d5f515a / remote-changqing / 2ddb3474ec），导入后由
+     * [addScripts] 追加，行为与其它导入脚本完全一致。
+     */
+    val scripts = mutableListOf<ScriptSpec>()
 
     @SuppressLint("SetJavaScriptEnabled")
     fun start() {
@@ -70,33 +96,53 @@ class LxEngine(private val context: Context) {
             wv.addJavascriptInterface(Bridge(), "Native")
             wv.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) {
-                    if (loads.isEmpty()) loadNext(0)
+                    if (loads.isEmpty()) loadNext()
                 }
             }
             wv.loadUrl("file:///android_asset/lx/harness.html")
         }
     }
 
-    /** 必须跑在主线程：evaluateJavascript 只能在 WebView 所属线程调用。 */
-    private fun loadNext(index: Int) {
-        val spec = scripts.getOrNull(index) ?: return
+    /**
+     * 追加/替换导入脚本：同 id 的旧 iframe 已加载过就不再重跑（脚本更新走重启生效）。
+     * 返回真正排队加载的个数。
+     */
+    fun addScripts(specs: List<ScriptSpec>): Int {
+        val fresh = specs.filter { spec -> scripts.none { it.id == spec.id } }
+        if (fresh.isEmpty()) return 0
+        scripts.addAll(fresh)
+        if (webView != null) main.post { loadNext() }
+        return fresh.size
+    }
+
+    /** 串行加载：一次只 evaluate 一个脚本，上一份加载回调后再下一个。 */
+    private fun loadNext() {
+        val spec = scripts.firstOrNull { it.id !in loaded && it.id !in loads } ?: return
         val wv = webView ?: return
         val waiter = CompletableDeferred<Boolean>()
         loads[spec.id] = waiter
-        val js = "__lxLoad(${JSONObject.quote(spec.id)}, ${JSONObject.quote(spec.asset)})"
+        // 导入脚本的正文直接作为第三个参数传给 __lxLoad，由 iframe 内联执行；
+        // 内置脚本走 android_asset，不需要正文
+        val code = spec.codePath?.takeIf { it.isNotBlank() }?.let { path ->
+            runCatching { java.io.File(path).readText() }.getOrNull()
+        }
+        val js = "__lxLoad(${JSONObject.quote(spec.id)}, ${JSONObject.quote(spec.framePayload)}" +
+            (code?.let { ", ${JSONObject.quote(it)}" } ?: "") + ")"
         wv.evaluateJavascript(js, null)
         waiter.invokeOnCompletion {
             val ok = runCatching { waiter.getCompleted() }.getOrDefault(false)
             Log.d("LxEngine", "script ${spec.id} loaded=$ok")
-            main.post { loadNext(index + 1) }
+            loaded += spec.id
+            main.post { loadNext() }
         }
     }
 
-    /** 等三个脚本都注入完成（不保证 inited 里的网络预检也都回来了）。 */
+    /** 等所有脚本都注入完成（不保证 inited 里的网络预检也都回来了）。 */
     suspend fun awaitLoaded(timeoutMs: Long = 25_000L): Boolean = withContext(Dispatchers.Main) {
         val deadline = System.currentTimeMillis() + timeoutMs
         while (System.currentTimeMillis() < deadline) {
-            if (loads.size >= scripts.size && loads.values.all { it.isCompleted }) {
+            val pendingCount = scripts.count { it.id !in loaded }
+            if (pendingCount == 0 && (loads.isEmpty() || loads.values.all { it.isCompleted })) {
                 return@withContext true
             }
             delay(200)

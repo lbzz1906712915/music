@@ -6,14 +6,15 @@ plugins {
 
 android {
     namespace = "com.lbzz.music"
-    compileSdk = 34
+    // 组件库（:gallery:components）按 36 编，消费方低于它会直接编译失败。
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.lbzz.music"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.3.2"
     }
 
     buildTypes {
@@ -35,8 +36,8 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
+    kotlin {
+        compilerOptions { jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17) }
     }
 
     buildFeatures {
@@ -49,11 +50,15 @@ android {
 }
 
 dependencies {
+    // 设计系统与共享组件（颜色 / 字号 / 圆角 / 间距 / 基础控件）只有组件库一份，
+    // 目录在 ../fangcun/android/gallery/components，这里只接线。
+    implementation(project(":components"))
+
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.3")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
+    implementation(platform("androidx.compose:compose-bom:2026.03.01"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")

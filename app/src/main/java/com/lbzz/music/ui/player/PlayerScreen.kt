@@ -47,10 +47,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -111,11 +108,18 @@ import com.lbzz.music.ui.common.renderCommentEmoji
 import com.lbzz.music.ui.common.pressClick
 import com.lbzz.music.ui.common.scrollingEdgeFade
 import com.lbzz.music.ui.theme.AppColor
+import com.lbzz.guard.components.FathomChip
+import com.lbzz.guard.components.FathomChipPadding
+import com.lbzz.guard.components.FathomColors
+import com.lbzz.guard.components.FathomRow
+import com.lbzz.guard.components.FathomSpace
+import com.lbzz.guard.components.EmptyHint
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.PaddingValues
 
 /**
  * 播放页：现在是首页主页面，不再做下拉关闭，上方只留设置入口。
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
     state: AppState,
@@ -230,25 +234,7 @@ fun PlayerScreen(
         }
         }
 
-        if (state.showComments) {
-            val commentSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-            ModalBottomSheet(
-                onDismissRequest = { state.closeComments() },
-                sheetState = commentSheetState,
-                containerColor = Color(0xFF101013),
-                dragHandle = {
-                    Box(
-                        Modifier
-                            .padding(top = 10.dp, bottom = 6.dp)
-                            .size(width = 34.dp, height = 4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(Color.White.copy(alpha = 0.25f))
-                    )
-                }
-            ) {
-                CommentsSheet(state)
-            }
-        }
+        // 评论抽屉不在本页里画：它是玻璃面板，统一由 AppOverlays 画在页面画面之上。
     }
 }
 
@@ -809,98 +795,97 @@ private fun LyricsPane(
     }
 }
 
-/** 播放列表：展示当前排好的播放顺序（随机模式就是打乱后的顺序），点哪首播哪首。 */
+/**
+ * 播放列表：展示当前排好的播放顺序（随机模式就是打乱后的顺序），点哪首播哪首。
+ *
+ * 面板本身已经是玻璃（[GlassBottomSheet]），这里不再铺底、不再画卡片：
+ * 标题行只留标题 + 一枚统计胶囊，列表行走组件库的 FathomRow（序号并入副标题），
+ * 空列表用 EmptyHint。行内不放按钮，操作全交给整行点击，和列表契约一致。
+ */
 @Composable
 fun QueueSheet(state: AppState) {
-        Column(
+    val order = state.playOrder
+    val currentId = state.current.id
+    Column(
+        Modifier
+            .fillMaxSize()
+            .padding(bottom = FathomSpace.xl)
+    ) {
+        Row(
             Modifier
-                .fillMaxSize()
-                .background(Color(0xFF0A0A0D))
-                .padding(bottom = 18.dp)
+                .fillMaxWidth()
+                .height(FathomSpace.huge + FathomSpace.xl)
+                .padding(horizontal = FathomSpace.pageEdge),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    state.queueTitle.ifBlank { "播放列表" },
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "${state.playOrder.size} 首 · ${state.playMode.label}",
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.55f)
-                )
-            }
-            val currentIndex = state.playOrder.indexOfFirst { it.id == state.current.id }
-            LazyColumn(
-                state = rememberLazyListState(
-                    initialFirstVisibleItemIndex = (currentIndex - 1).coerceAtLeast(0)
-                ),
+            Text(
+                state.queueTitle.ifBlank { "播放列表" },
+                style = MaterialTheme.typography.titleMedium,
+                color = FathomColors.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
+            )
+            Spacer(Modifier.width(FathomSpace.md))
+            // 一个胶囊说清"多少首 + 什么模式"，不再并排两段小字
+            FathomChip(
+                text = if (order.isEmpty()) state.playMode.label
+                else "${order.size} 首 · ${state.playMode.label}",
+                padding = FathomChipPadding.Normal
+            )
+        }
+        if (order.isEmpty()) {
+            Box(
+                Modifier.fillMaxWidth().weight(1f),
+                contentAlignment = Alignment.Center
             ) {
-                itemsIndexed(
-                    items = state.playOrder,
-                    key = { _, t -> t.id },
-                    contentType = { _, _ -> "queue" },
-                ) { index, item ->
-                    val active = item.id == state.current.id
-                    Row(
-                        Modifier
-                            // 单曲循环/随机重排、加歌删歌时整行平滑移动
-                            .animateItem()
-                            .fillMaxWidth()
-                            .clickable {
-                                state.play(item)
-                                state.closeQueue()
-                            }
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "${index + 1}",
-                            fontSize = 11.sp,
-                            color = if (active) AppColor.Accent else Color.White.copy(alpha = 0.4f),
-                            modifier = Modifier.width(26.dp)
-                        )
-                        Text(
-                            item.title,
-                            fontSize = 14.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = if (active) AppColor.Accent else Color.White,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            item.artist,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = Color.White.copy(alpha = 0.5f),
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        if (active) {
-                            Spacer(Modifier.width(8.dp))
-                            Text("播放中", fontSize = 10.sp, color = AppColor.Accent)
-                        }
-                    }
-                }
+                EmptyHint("播放列表是空的，去首页点一首歌")
+            }
+            return@Column
+        }
+        // 打开时先把"当前这首"上面一首放在顶部，当前歌落在第二行，不会贴着头看不见
+        val listState = rememberLazyListState(
+            initialFirstVisibleItemIndex = (order.indexOfFirst { it.id == currentId } - 1)
+                .coerceAtLeast(0)
+        )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).scrollingEdgeFade(listState),
+            contentPadding = PaddingValues(
+                start = FathomSpace.md,
+                end = FathomSpace.md,
+                bottom = FathomSpace.md
+            )
+        ) {
+            itemsIndexed(
+                items = order,
+                key = { _, t -> t.id },
+                contentType = { _, _ -> "queue" },
+            ) { index, item ->
+                val active = item.id == currentId
+                FathomRow(
+                    title = item.title,
+                    // 序号并进副标题：行组件不带前置位，单独再拼一格会把行高与左边距撑歪
+                    subtitle = "${index + 1} · ${item.artist}",
+                    status = if (active) "播放中" else null,
+                    // 用 App 自己的强调色：组件库的 FathomColors.Accent 是守护那套浅蓝，这里是红色
+                    statusColor = AppColor.Accent,
+                    onClick = {
+                        state.play(item)
+                        state.closeQueue()
+                    },
+                    // 单曲循环/随机重排、加歌删歌时整行平滑移动
+                    modifier = Modifier.animateItem()
+                )
             }
         }
+    }
 }
 
 
 /** 评论面板：热评 + 最新评论，滚动到底自动翻页（匿名只读，带点赞数）。 */
 @Composable
-private fun CommentsSheet(state: AppState) {
+internal fun CommentsSheet(state: AppState) {
     val listState = rememberLazyListState()
     val all = state.hotComments + state.comments
     LaunchedEffect(listState, all.size) {

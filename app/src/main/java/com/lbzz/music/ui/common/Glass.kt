@@ -28,11 +28,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import com.lbzz.guard.components.FathomColors
+import com.lbzz.guard.components.FathomGlassSurface
+import com.lbzz.guard.components.FathomRadius
 import com.lbzz.music.data.AppState
 
 /**
- * 抽屉统一底：近乎不透明的黑，留一点点透明度透出底下一点光。
- * 不再做调色板背景和模糊——滑出时只画一块纯色，开销可以忽略。
+ * 抽屉统一底：只压一层很淡的暗纱，保证白字站得住。
+ * 真正的"磨砂"由外层面板的玻璃负责（[FathomGlassSurface]）：系统原生 backdrop 直接把
+ * 下面的页面画面糊掉，这里不铺近不透明的黑，否则玻璃底下是一块实心黑板，看着就跟普通半透明容器一样。
  */
 @Composable
 fun GlassBackdrop(
@@ -43,15 +47,15 @@ fun GlassBackdrop(
 ) {
     Box(
         modifier
-            .background(Color(0xFF0A0A0D).copy(alpha = scrimAlpha))
+            .background(Color(0xFF000000).copy(alpha = 0.22f * scrimAlpha))
     ) {
         content()
     }
 }
 
 /**
- * 统一的底部抽屉：整屏压暗 + 从下往上滑出的圆角面板。
- * 面板背景由内容自己决定（GlassBackdrop 就是近乎纯黑的底），不再叠背景图和模糊。
+ * 统一的底部抽屉：整屏压暗 + 从下往上滑出的玻璃面板。
+ * 面板本体就是一块真玻璃（系统原生 backdrop 模糊 + 着色 + 边光），内容不要再铺自己的底。
  */
 @Composable
 fun GlassBottomSheet(
@@ -70,7 +74,8 @@ fun GlassBottomSheet(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color(0xFF0B0B0F).copy(alpha = 0.45f))
+                    // 压暗比之前更淡：底下内容要能看见，玻璃才有得采
+                    .background(Color(0xFF000000).copy(alpha = 0.28f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -93,14 +98,15 @@ fun GlassBottomSheet(
                 // 平板上面板只占一半宽度并居中，不再整屏宽向上滑
                 val isTablet =
                     androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
-                Box(
-                    Modifier
+                // 面板本体是一块玻璃：形状、模糊、边光都交给组件库，
+                // 内容自己那层暗纱（GlassBackdrop）已经很薄，光学全靠这里
+                FathomGlassSurface(
+                    modifier = Modifier
                         .then(
                             if (isTablet) Modifier.fillMaxWidth(0.5f)
                             else Modifier.fillMaxWidth()
                         )
                         .fillMaxHeight(heightFraction)
-                        .clip(RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
                         // 手势挡板：面板里没放控件的地方（标题、留白）不再把手势漏给下层，
                         // 否则在抽屉上左右滑会把底下的页面翻走，接着上下滑就像被卡住
                         .pointerInput(Unit) {
@@ -108,8 +114,19 @@ fun GlassBottomSheet(
                                 while (true) { awaitPointerEvent() }
                             }
                         },
-                    content = content
-                )
+                    // 抽屉的玻璃要比卡片"厚"：模糊 40dp，底下的歌名/封面糊成一片色块。
+                    //
+                    // 为什么不再用深色染色：抽屉底下是播放页底部的近黑渐隐，纯黑上模糊还是纯黑，
+                    // 深色染色叠在纯黑上也还是纯黑——面板看起来就"完全透明"。
+                    // 磨砂必须比背后的黑更亮才看得见，所以这里用白霜：10% 白 + 一道上亮下暗的
+                    // 竖向高光，就是一块压在暗背景上的玻璃。
+                    shape = RoundedCornerShape(topStart = FathomRadius.sheet, topEnd = FathomRadius.sheet),
+                    blurRadius = 40.dp,
+                    tint = FathomColors.White,
+                    tintAlpha = 0.12f,
+                ) {
+                    content()
+                }
             }
         }
     }

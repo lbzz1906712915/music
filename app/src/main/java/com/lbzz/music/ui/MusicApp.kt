@@ -45,17 +45,11 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import com.lbzz.music.ui.common.AvatarImage
 import com.lbzz.music.ui.common.GlassBackdrop
@@ -65,13 +59,9 @@ import com.lbzz.music.ui.common.CoverAuraBackground
 import com.lbzz.music.ui.common.PaletteBackground
 import com.lbzz.music.ui.common.coverPalette
 import androidx.compose.runtime.produceState
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.viewinterop.AndroidView
 import android.webkit.WebViewClient
@@ -96,17 +86,14 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.lbzz.music.data.AppState
-import com.lbzz.music.data.AudioSource
 import com.lbzz.music.data.Track
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.common.CoverImage
@@ -117,8 +104,32 @@ import com.lbzz.music.ui.music.DailyScreen
 import com.lbzz.music.ui.music.MusicPage
 import com.lbzz.music.ui.music.RankingScreen
 import com.lbzz.music.ui.player.QueueSheet
+import com.lbzz.music.ui.player.CommentsSheet
 import com.lbzz.music.ui.player.PlayerScreen
-import com.lbzz.music.ui.source.SourcePage
+import com.lbzz.music.ui.source.SourceLibraryPage
+import com.lbzz.guard.components.FathomButton
+import com.lbzz.guard.components.FathomButtonSize
+import com.lbzz.guard.components.FathomButtonTone
+import com.lbzz.guard.components.FathomInput
+import com.lbzz.guard.components.SectionLabel
+import com.lbzz.guard.components.FathomDivider
+import com.lbzz.guard.components.FathomRow
+import com.lbzz.guard.components.FathomChipTone
+import com.lbzz.guard.components.FathomChipShape
+import com.lbzz.guard.components.FathomChip
+import com.lbzz.guard.components.FathomCard
+import com.lbzz.guard.components.FathomRadius
+import com.lbzz.guard.components.FathomGlassSurface
+import com.lbzz.guard.components.LocalFathomBackdrop
+import com.lbzz.guard.components.rememberFathomBackdrop
+import com.lbzz.guard.components.fathomBackdropSource
+import androidx.compose.material3.MaterialTheme
+import com.lbzz.guard.components.FathomNoticeHost
+import com.lbzz.guard.components.FathomColors
+import com.lbzz.guard.components.FathomSegmented
+import com.lbzz.guard.components.FathomSlider
+import com.lbzz.guard.components.FathomSpace
+import com.lbzz.guard.components.FathomToggleSwitch
 import com.lbzz.music.update.UpdateCenter
 import com.lbzz.music.update.UpdateState
 import com.lbzz.music.ui.common.pressClick
@@ -131,7 +142,7 @@ import kotlin.math.roundToInt
  * @param openRequest 从系统媒体卡/通知栏点回 App 的次数。变化时切回播放页，
  * 并按播放器真实状态同步曲目——不能拿落盘的 last_track 当准。
  */
-@OptIn(ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MusicApp(openRequest: Int = 0) {
     val context = LocalContext.current
@@ -181,138 +192,117 @@ fun MusicApp(openRequest: Int = 0) {
     BackHandler(enabled = state.showCharts && !state.showAlbum && !state.showRanking) { state.closeCharts() }
     BackHandler(enabled = state.showRanking && !state.showAlbum) { state.closeRanking() }
     BackHandler(enabled = state.showSettings && !state.showRanking) { state.closeSettings() }
+    BackHandler(enabled = state.showLibrary) { state.closeLibrary() }
     BackHandler(enabled = state.showPlayer && !state.showSettings && !state.showRanking) { state.closePlayer() }
     BackHandler(enabled = state.showQueue) { state.closeQueue() }
 
     // 全 App 字号：用字体倍率缩放所有 sp 文本，设置里可调
     val baseDensity = LocalDensity.current
+    // 根录区只用于往 CompositionLocal 里传一个上下文（原生 backdrop 生效后已不再录任何东西）。
+    // 保留它是为了让页面里的玻璃组件不必逐个传参，旧调用点也不用改。
+    val backdrop = rememberFathomBackdrop()
     CompositionLocalProvider(
         LocalDensity provides Density(
             density = baseDensity.density,
             fontScale = baseDensity.fontScale * state.fontScale
-        )
+        ),
+        LocalFathomBackdrop provides backdrop,
     ) {
-    Box(
-        Modifier
-            .fillMaxSize()
-    ) {
-        // 两个页面共用同一份背景：切页只换内容，不重算也不重画背景
-        val pagePalette by produceState<List<Long>>(
-            initialValue = emptyList(),
-            state.current.coverUrl
-        ) { value = coverPalette(state.current.coverUrl) }
-        CoverAuraBackground(
-            url = state.current.coverUrl,
-            colors = pagePalette.ifEmpty {
-                listOf(state.current.coverStart, state.current.coverEnd)
-            },
-            modifier = Modifier
-                .fillMaxSize()
-                // 翻页视差：背景按滑动进度反向挪 6%，在绘制阶段读偏移，不参与重组
-                .graphicsLayer {
-                    translationX = -pagerState.currentPageOffsetFraction * size.width * 0.06f
-                    scaleX = 1.06f
-                    scaleY = 1.06f
+        Box(Modifier.fillMaxSize()) {
+            // 录区这一层没变：只是给玻璃组件一个共同上下文，画什么已经不影响取像。
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .fathomBackdropSource(backdrop)
+            ) {
+                // 两个页面共用同一份背景：切页只换内容，不重算也不重画背景
+                val pagePalette by produceState<List<Long>>(
+                    initialValue = emptyList(),
+                    state.current.coverUrl
+                ) { value = coverPalette(state.current.coverUrl) }
+                CoverAuraBackground(
+                    url = state.current.coverUrl,
+                    colors = pagePalette.ifEmpty {
+                        listOf(state.current.coverStart, state.current.coverEnd)
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        // 翻页视差：背景按滑动进度反向挪 6%，在绘制阶段读偏移，不参与重组
+                        .graphicsLayer {
+                            translationX = -pagerState.currentPageOffsetFraction * size.width * 0.06f
+                            scaleX = 1.06f
+                            scaleY = 1.06f
+                        }
+                )
+                // 迷你播放条不再借 Scaffold 的底栏（组件库里没有 Scaffold）：
+                // 整层就是一个 Box，播放条浮在底部，页面按实测高度自己留出等高的空隙。
+                var miniBarHeight by remember { mutableIntStateOf(0) }
+                val miniBarGap = with(androidx.compose.ui.platform.LocalDensity.current) {
+                    miniBarHeight.toDp()
                 }
-        )
-        Scaffold(
-            containerColor = Color.Transparent,
-            bottomBar = {
-                // 有歌就常驻这一块：高度恒定，翻页过程中不出现"底栏长出来/缩回去"，
-                // 否则 Scaffold 会在拖到一半时重排整页（顿一下）。
-                // 显示与否只改绘制层：透明度/位移直接跟翻页偏移走，拖拽全程零重组。
-                if (!isTablet && state.currentTrack != null) {
-                    Column(
-                        Modifier
-                            .navigationBarsPadding()
-                            .graphicsLayer {
-                                val f = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                                    .coerceIn(0f, 1f)
-                                alpha = f
-                                translationY = size.height * (1f - f) * 0.5f
+                Box(Modifier.fillMaxSize()) {
+                    HorizontalPager(
+                        state = pagerState,
+                        // 抽屉展开时禁止翻页：抽屉上的左右滑不该把底下页面带走
+                        userScrollEnabled = !state.panelOpen,
+                        // 两个页面都常驻组合：背景在外层共用，切页只搬内容，不重建、不重算背景
+                        beyondViewportPageCount = 1,
+                        modifier = Modifier.fillMaxSize()
+                    ) { page ->
+                        when (page) {
+                            // 播放页自己吃安全区（见 PlayerScreen），不吃底部播放条的高度，
+                            // 否则迷你播放条出现/消失会顺带把播放控制区顶上去又掉下来。
+                            0 -> Box(Modifier.fillMaxSize()) {
+                                PlayerScreen(
+                                    state = state,
+                                    onOpenSettings = { state.openSettings() },
+                                    onOpenArtist = { name ->
+                                        state.searchArtist(name)
+                                        scope.launch { pagerState.animateScrollToPage(1) }
+                                    },
+                                    isActive = settledPage == 0
+                                )
                             }
-                    ) {
-                        MiniPlayer(state, onOpen = { scope.launch { pagerState.animateScrollToPage(0) } })
-                    }
-                }
-            }
-        ) { padding ->
-            HorizontalPager(
-                state = pagerState,
-                // 抽屉展开时禁止翻页：抽屉上的左右滑不该把底下页面带走
-                userScrollEnabled = !state.panelOpen,
-                // 两个页面都常驻组合：背景在外层共用，切页只搬内容，不重建、不重算背景
-                beyondViewportPageCount = 1,
-                modifier = Modifier.fillMaxSize()
-            ) { page ->
-                when (page) {
-                    // 播放页自己吃安全区（见 PlayerScreen），不吃 Scaffold 的底栏高度，
-                    // 否则迷你播放条出现/消失会顺带把播放控制区顶上去又掉下来。
-                    0 -> Box(Modifier.fillMaxSize()) {
-                        PlayerScreen(
-                            state = state,
-                            onOpenSettings = { state.openSettings() },
-                            onOpenArtist = { name ->
-                                state.searchArtist(name)
-                                scope.launch { pagerState.animateScrollToPage(1) }
-                            },
-                            isActive = settledPage == 0
-                        )
-                    }
-                    else -> Box(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(bottom = padding.calculateBottomPadding())
-                    ) {
-                        MusicPage(
-                            state = state,
-                            onOpenSource = { scope.launch { pagerState.animateScrollToPage(0) } },
-                            onOpenSettings = { state.openSettings() }
-                        )
-                        // 榜单在发现页内部展开，底栏与迷你播放条保持可见
-                        GlassBottomSheet(
-                            visible = state.showRanking,
-                            onDismiss = { state.closeRanking() }
-                        ) {
-                            RankingScreen(state = state, onClose = { state.closeRanking() })
-                        }
-                        GlassBottomSheet(
-                            visible = state.showDaily,
-                            onDismiss = { state.closeDaily() }
-                        ) {
-                            DailyScreen(state = state, onClose = { state.closeDaily() })
-                        }
-                        GlassBottomSheet(
-                            visible = state.showCharts,
-                            onDismiss = { state.closeCharts() }
-                        ) {
-                            ChartsScreen(state = state, onClose = { state.closeCharts() })
-                        }
-                        GlassBottomSheet(
-                            visible = state.showAlbum,
-                            onDismiss = { state.closeAlbum() }
-                        ) {
-                            AlbumScreen(state = state, onClose = { state.closeAlbum() })
-                        }
-                        GlassBottomSheet(
-                            visible = state.showLiked,
-                            onDismiss = { state.showLiked = false }
-                        ) {
-                            GlassBackdrop(state = state, modifier = Modifier.fillMaxSize()) {
-                                LikedSheetContent(state)
+                            else -> Box(
+                                Modifier
+                                    .fillMaxSize()
+                                    .padding(bottom = miniBarGap)
+                            ) {
+                                MusicPage(
+                                    state = state,
+                                    onOpenSource = { scope.launch { pagerState.animateScrollToPage(0) } },
+                                    onOpenSettings = { state.openSettings() }
+                                )
                             }
+                        }
+                    }
+
+                    // 迷你播放条浮在同一层：高度恒定，翻页过程中不出现"底栏长出来/缩回去"，
+                    // 显示与否只改绘制层（透明度/位移跟翻页偏移走），拖拽全程零重组。
+                    if (!isTablet && state.currentTrack != null) {
+                        Column(
+                            Modifier
+                                .align(Alignment.BottomCenter)
+                                .navigationBarsPadding()
+                                .onSizeChanged { miniBarHeight = it.height }
+                                .graphicsLayer {
+                                    val f = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                        .coerceIn(0f, 1f)
+                                    alpha = f
+                                    translationY = size.height * (1f - f) * 0.5f
+                                }
+                        ) {
+                            MiniPlayer(state, onOpen = { scope.launch { pagerState.animateScrollToPage(0) } })
                         }
                     }
                 }
             }
+
+            // 抽屉/弹窗仍画在内容层之后：玻璃要压在下层画面之上才对，压在自己身上没有意义。
+            AppOverlays(state = state)
         }
-
-        AppOverlays(state = state)
-
-    }
     }
 }
-
 
 /**
  * 状态栏 / 导航栏图标深浅跟随当前页面。
@@ -321,19 +311,13 @@ fun MusicApp(openRequest: Int = 0) {
 @Composable
 private fun SystemBarTint(state: AppState, pagerState: PagerState) {
     val view = LocalView.current
-    // 播放页和发现页主界面都是深色底，图标用浅色；只有叠在上面的浅色子页才要深色图标。
-    // 用 derivedStateOf 收口：只有"深浅"这个布尔结果真翻转才触发重组。
-    val darkPage by remember {
-        derivedStateOf {
-            pagerState.currentPage == 0 ||
-                !(state.showDaily || state.showCharts || state.showAlbum || state.showRanking || state.showLiked)
-        }
-    }
+    // 整屏都压在封面光晕上（透明主题），没有"浅色子页"了：系统栏图标一律用浅色。
+    // 留这个开关只为以后再加浅色页面时能一处改回。
     SideEffect {
         val window = (view.context as? android.app.Activity)?.window ?: return@SideEffect
         val controller = WindowCompat.getInsetsController(window, view)
-        controller.isAppearanceLightStatusBars = !darkPage
-        controller.isAppearanceLightNavigationBars = !darkPage
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
     }
 }
 
@@ -364,70 +348,120 @@ private fun BoxScope.AppOverlays(state: AppState) {
         )
     }
 
+    // 评论、榜单、日推、歌单、每日推荐、我的喜欢：全部是玻璃面板，
+    // 统一在 AppOverlays 里画在内容层之后，这样玻璃压在页面画面上，而不是压在自身上。
+    GlassBottomSheet(
+        visible = state.showComments,
+        onDismiss = { state.closeComments() },
+        heightFraction = 0.8f
+    ) {
+        CommentsSheet(state)
+    }
+
+    GlassBottomSheet(
+        visible = state.showRanking,
+        onDismiss = { state.closeRanking() }
+    ) {
+        RankingScreen(state = state, onClose = { state.closeRanking() })
+    }
+
+    GlassBottomSheet(
+        visible = state.showDaily,
+        onDismiss = { state.closeDaily() }
+    ) {
+        DailyScreen(state = state, onClose = { state.closeDaily() })
+    }
+
+    GlassBottomSheet(
+        visible = state.showCharts,
+        onDismiss = { state.closeCharts() }
+    ) {
+        ChartsScreen(state = state, onClose = { state.closeCharts() })
+    }
+
+    GlassBottomSheet(
+        visible = state.showAlbum,
+        onDismiss = { state.closeAlbum() }
+    ) {
+        AlbumScreen(state = state, onClose = { state.closeAlbum() })
+    }
+
+    GlassBottomSheet(
+        visible = state.showLiked,
+        onDismiss = { state.showLiked = false }
+    ) {
+        GlassBackdrop(state = state, modifier = Modifier.fillMaxSize()) {
+            LikedSheetContent(state)
+        }
+    }
+
     if (state.showLogin) {
         LoginDialog(state)
     }
 
+    // 音源库（含音源管理）：整页浮在最上层，从设置抽屉进入，不占底部两页的翻页
+    if (state.showLibrary) {
+        // 音源库整页放到一层暗纱上：卡片是薄雾，背景光晕从纱后面透出来。
+        // 这里不用整屏真模糊（FathomGlassSurface）：整页常驻，每帧一次全屏取样+模糊，
+        // 中端机拖不动；光学效果留给卡片和会出现的抽屉。
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(FathomColors.Bg)
+        ) {
+            SourceLibraryPage(state)
+        }
+    }
+
     state.crashReport?.let { report ->
         Dialog(onDismissRequest = { state.clearCrashReport() }) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(Color(0xFF1B1B20))
-                    .padding(16.dp)
-            ) {
-                Text("上次崩溃", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    report.lineSequence().take(12).joinToString("\n"),
-                    fontSize = 10.sp,
-                    lineHeight = 14.sp,
-                    color = Color.White.copy(alpha = 0.62f)
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "关闭",
-                    fontSize = 13.sp,
-                    color = AppColor.Accent,
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .pressClick { state.clearCrashReport() }
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+            FathomCard(solid = true) {
+                Column(Modifier.padding(FathomSpace.lg)) {
+                    Text(
+                        "上次崩溃",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = FathomColors.White
+                    )
+                    Spacer(Modifier.height(FathomSpace.sm))
+                    Text(
+                        report.lineSequence().take(12).joinToString("\n"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FathomColors.Muted
+                    )
+                    Spacer(Modifier.height(FathomSpace.md))
+                    FathomButton(
+                        text = "关闭",
+                        onClick = { state.clearCrashReport() },
+                        size = FathomButtonSize.Small,
+                        tone = FathomButtonTone.Transparent,
+                        modifier = Modifier.align(Alignment.End)
+                    )
+                }
             }
         }
     }
 
-    state.toast?.let { message ->
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = if (state.currentTrack != null) 128.dp else 72.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xF01F2124))
-                .padding(horizontal = 14.dp, vertical = 8.dp)
-        ) {
-            Text(message, fontSize = 12.sp, color = Color.White)
-        }
-    }
+    FathomNoticeHost(
+        text = state.toast,
+        onDismiss = { state.clearToast() },
+        modifier = Modifier.align(Alignment.BottomCenter),
+        extraBottom = if (state.currentTrack != null) 68.dp else 12.dp
+    )
 }
 
 @Composable
 private fun MiniPlayer(state: AppState, onOpen: () -> Unit) {
     // 只读歌名/封面这类换歌才变的状态；进度在绘制阶段单独读，见下方进度条
     val track = state.current
-    // 卡片宽度收窄靠外边距，不是靠拉大圆角；圆角只是常规圆角
-    Box(
-        Modifier
+    // 卡片宽度收窄靠外边距，不是靠拉大圆角；圆角只是常规圆角。
+    // 条自身上一块玻璃：封面光晕从下面透上来，比铺一层半透明黑更像"贴在画面上"。
+    FathomGlassSurface(
+        modifier = Modifier
             .padding(horizontal = 20.dp)
             .padding(bottom = 10.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            // 深色底只跟着卡片走：以前是整条底栏铺满全宽，两侧会漏出一条"老底栏"
-            .background(Color(0xFF0B0B0F).copy(alpha = 0.55f))
-            .background(Color.White.copy(alpha = 0.10f))
-            .clickable(onClick = onOpen)
+            .clickable(onClick = onOpen),
+        shape = RoundedCornerShape(FathomRadius.pill),
     ) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val swipeThreshold = with(density) { 48.dp.toPx() }
@@ -658,62 +692,44 @@ fun CollapseButton(onClick: () -> Unit) {
 /** 导入歌单：粘链接或直接填 ID，导入后整张收藏并开始下载。 */
 @Composable
 private fun ImportDialog(importing: Boolean, onDismiss: () -> Unit, onImport: (String) -> Unit) {
-    var link by remember { mutableStateOf("") }
+    val linkState = rememberTextFieldState("")
+    val link = linkState.text.toString()
     Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xFF1B1B20))
-                .padding(20.dp)
-        ) {
-            Text("导入歌单", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(Modifier.height(4.dp))
-            Text("粘贴网易云歌单链接，或直接填歌单 ID", fontSize = 12.sp, color = Color.White.copy(alpha = 0.62f))
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF232329))
-                    .padding(horizontal = 12.dp, vertical = 12.dp)
-            ) {
-                if (link.isEmpty()) {
-                    Text(
-                        "https://music.163.com/m/playlist?id=…",
-                        fontSize = 13.sp,
-                        color = Color.White.copy(alpha = 0.42f)
+        FathomCard(solid = true) {
+            Column(Modifier.fillMaxWidth().padding(FathomSpace.lg)) {
+                Text(
+                    "导入歌单",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = FathomColors.White
+                )
+                Spacer(Modifier.height(FathomSpace.sm))
+                FathomInput(
+                    state = linkState,
+                    placeholder = "粘贴网易云歌单链接或 ID",
+                    maxLines = 1,
+                    fade = false,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(Modifier.height(FathomSpace.md))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(FathomSpace.sm)
+                ) {
+                    Spacer(Modifier.weight(1f))
+                    FathomButton(
+                        text = "取消",
+                        onClick = onDismiss,
+                        size = FathomButtonSize.Small,
+                        tone = FathomButtonTone.Transparent
+                    )
+                    FathomButton(
+                        text = if (importing) "导入中…" else "导入",
+                        onClick = { onImport(link.trim()) },
+                        size = FathomButtonSize.Small,
+                        tone = FathomButtonTone.Primary,
+                        enabled = link.isNotBlank() && !importing
                     )
                 }
-                BasicTextField(
-                    value = link,
-                    onValueChange = { link = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    textStyle = TextStyle(fontSize = 13.sp, color = Color.White),
-                    singleLine = true,
-                    cursorBrush = SolidColor(AppColor.Accent)
-                )
-            }
-            Spacer(Modifier.height(16.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Text(
-                    "取消",
-                    fontSize = 14.sp,
-                    color = Color.White.copy(alpha = 0.62f),
-                    modifier = Modifier
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (importing) "导入中…" else "导入",
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = if (link.isBlank() || importing) Color.White.copy(alpha = 0.42f) else AppColor.Accent,
-                    modifier = Modifier
-                        .clickable(enabled = link.isNotBlank() && !importing) { onImport(link.trim()) }
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
-                )
             }
         }
     }
@@ -775,10 +791,7 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
                 item { SettingsSectionLabel("音源") }
                 item {
                     SettingsCard {
-                        state.sources.forEachIndexed { index, source ->
-                            if (index > 0) SettingsDivider()
-                            DrawerSourceRow(state, source)
-                        }
+                        DrawerLibraryRow(state)
                     }
                 }
                 item { SettingsSectionLabel("缓存") }
@@ -794,45 +807,21 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
 @Composable
 private fun SettingsCard(
     onClick: (() -> Unit)? = null,
-    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+    content: @Composable () -> Unit
 ) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .then(
-                if (onClick != null) {
-                    Modifier.pressClick(pressedScale = 0.985f, onClick = onClick)
-                } else {
-                    Modifier
-                }
-            )
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.055f)),
-        content = content
-    )
+    FathomCard(modifier = Modifier.fillMaxWidth(), onClick = onClick) { content() }
 }
 
 @Composable
 private fun SettingsDivider() {
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = 14.dp)
-            .height(0.7.dp)
-            .background(Color.White.copy(alpha = 0.055f))
-    )
+    // 卡内发丝线统一走组件库：1dp、固定 Border 色，页面不再自己定粗细
+    FathomDivider(Modifier.padding(start = 14.dp))
 }
 
 /** 分区标题：比正文小一号、低一档亮度，靠留白分组而不是靠大面积卡片。 */
 @Composable
 private fun SettingsSectionLabel(text: String) {
-    Text(
-        text,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Medium,
-        color = Color.White.copy(alpha = 0.42f),
-        modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp)
-    )
+    SectionLabel(text, Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp))
 }
 
 /** 卡片里的一行滑条：标题与当前百分比同一行，滑条铺满下一行。 */
@@ -861,18 +850,11 @@ private fun SettingsSliderRow(
                 color = Color.White.copy(alpha = 0.55f)
             )
         }
-        Slider(
+        FathomSlider(
             value = value,
             onValueChange = { onChange(quantizeScale(it, range)) },
             valueRange = range,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp),
-            colors = SliderDefaults.colors(
-                thumbColor = Color.White,
-                activeTrackColor = AppColor.Accent,
-                inactiveTrackColor = Color.White.copy(alpha = 0.18f)
-            )
+            modifier = Modifier.height(34.dp)
         )
     }
 }
@@ -885,112 +867,25 @@ private fun quantizeScale(value: Float, range: ClosedFloatingPointRange<Float>):
 
 @Composable
 private fun TuningSelector(state: AppState) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.055f))
-            .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        AppState.TuningPreset.entries.forEach { preset ->
-            val selected = state.tuningPreset == preset
-            Column(
-                Modifier
-                    .weight(1f)
-                    .pressClick(pressedScale = 0.94f) { state.chooseTuning(preset) }
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(if (selected) AppColor.Accent else Color.Transparent)
-                    .padding(vertical = 6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    preset.label,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (selected) Color.White else Color.White.copy(alpha = 0.7f),
-                    maxLines = 1
-                )
-                Text(
-                    preset.note,
-                    fontSize = 8.5.sp,
-                    color = if (selected) Color.White.copy(alpha = 0.8f) else Color.White.copy(alpha = 0.35f),
-                    maxLines = 1,
-                    modifier = Modifier.padding(top = 1.dp)
-                )
-            }
-        }
-    }
+    // 三选一交给组件库的分段选择：等宽、选中态、点按语义都不在页面里重复一遍
+    FathomSegmented(
+        items = AppState.TuningPreset.entries,
+        selected = state.tuningPreset,
+        onSelect = { state.chooseTuning(it) },
+        label = { it.label }
+    )
 }
 
 
 @Composable
-private fun DrawerSourceRow(state: AppState, source: AudioSource) {
-    val scope = rememberCoroutineScope()
-    val status = when {
-        source.testing -> "测试中"
-        source.testResult == true -> "可用"
-        source.testResult == false -> "不可用"
-        else -> "未测试"
-    }
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .heightIn(min = 42.dp)
-            .padding(horizontal = 14.dp, vertical = 2.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        // 名称 + 测试状态同一行，不再有第二行说明，字号放大也不会被截断
-        Row(
-            Modifier.weight(1f),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                source.name,
-                fontSize = 13.sp,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            Spacer(Modifier.width(6.dp))
-            Text(
-                status,
-                fontSize = 10.sp,
-                color = if (source.testing) AppColor.Accent else Color.White.copy(alpha = 0.42f),
-                maxLines = 1
-            )
-        }
-        Text(
-            "测试",
-            fontSize = 11.sp,
-            color = AppColor.Accent,
-            modifier = Modifier
-                .clip(RoundedCornerShape(7.dp))
-                .clickable(enabled = !source.testing) {
-                    scope.launch { state.testSource(source.id) }
-                }
-                .padding(horizontal = 7.dp, vertical = 3.dp)
-        )
-        Spacer(Modifier.width(2.dp))
-        Box(
-            Modifier.graphicsLayer {
-                scaleX = 0.8f
-                scaleY = 0.8f
-            }
-        ) {
-            Switch(
-                checked = source.enabled,
-                onCheckedChange = { state.toggleSource(source.id) },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = AppColor.Accent,
-                    uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                    uncheckedTrackColor = Color.White.copy(alpha = 0.15f)
-                )
-            )
-        }
-    }
+private fun DrawerLibraryRow(state: AppState) {
+    // 身份 + 一行补充 + 右端计数：行样式交给组件库，页面不自己排
+    FathomRow(
+        title = "音源库",
+        subtitle = "在线清单 · 已导入音源排序",
+        status = "${state.sources.size} 已导入",
+        onClick = { state.openSettingsAndLibrary() }
+    )
 }
 
 @Composable
@@ -1010,23 +905,10 @@ private fun DrawerAutoPlayRow(state: AppState) {
                 modifier = Modifier.padding(top = 1.dp)
             )
         }
-        Box(
-            Modifier.graphicsLayer {
-                scaleX = 0.8f
-                scaleY = 0.8f
-            }
-        ) {
-            Switch(
-                checked = state.autoPlayOnOpen,
-                onCheckedChange = { state.changeAutoPlayOnOpen(it) },
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = AppColor.Accent,
-                    uncheckedThumbColor = Color.White.copy(alpha = 0.7f),
-                    uncheckedTrackColor = Color.White.copy(alpha = 0.15f)
-                )
-            )
-        }
+        FathomToggleSwitch(
+            checked = state.autoPlayOnOpen,
+            onCheckedChange = { state.changeAutoPlayOnOpen(it) }
+        )
     }
 }
 
@@ -1063,17 +945,12 @@ private fun DrawerCache(state: AppState) {
                 modifier = Modifier.padding(top = 2.dp)
             )
         }
-        // 右：清理按钮
-        Text(
-            "清理",
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (empty) Color.White.copy(alpha = 0.28f) else AppColor.Accent,
-            modifier = Modifier
-                .pressClick(enabled = !empty) { state.clearCache() }
-                .clip(RoundedCornerShape(8.dp))
-                .background(if (empty) Color.White.copy(alpha = 0.04f) else Color.White.copy(alpha = 0.09f))
-                .padding(horizontal = 10.dp, vertical = 5.dp)
+        FathomButton(
+            text = "清理",
+            onClick = { state.clearCache() },
+            size = FathomButtonSize.Small,
+            tone = FathomButtonTone.Secondary,
+            enabled = !empty
         )
     }
 }
@@ -1252,121 +1129,98 @@ private fun AccountHeader(state: AppState) {
 @Composable
 private fun LoginDialog(state: AppState) {
     var tab by remember { mutableIntStateOf(0) }
-    var phone by remember { mutableStateOf("") }
-    var code by remember { mutableStateOf("") }
+    val phoneState = rememberTextFieldState("")
+    val codeState = rememberTextFieldState("")
+    val phone = phoneState.text.toString().filter { it.isDigit() }.take(11)
+    val code = codeState.text.toString().filter { it.isDigit() }.take(6)
+    // 输入框只收数字：非数字敲进来当帧清掉，光标留在末尾
+    LaunchedEffect(phoneState) {
+        snapshotFlow { phoneState.text.toString() }.collect { raw ->
+            val clean = raw.filter { it.isDigit() }.take(11)
+            if (clean != raw) phoneState.setTextAndPlaceCursorAtEnd(clean)
+        }
+    }
+    LaunchedEffect(codeState) {
+        snapshotFlow { codeState.text.toString() }.collect { raw ->
+            val clean = raw.filter { it.isDigit() }.take(6)
+            if (clean != raw) codeState.setTextAndPlaceCursorAtEnd(clean)
+        }
+    }
     LaunchedEffect(Unit) { state.stopQrLogin() }
     Dialog(onDismissRequest = { state.closeLogin() }) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(18.dp))
-                .background(Color(0xFF1B1B20))
-                .padding(20.dp)
-        ) {
-            Text("登录网易云音乐", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        FathomCard(solid = true) {
+            Column(Modifier.fillMaxWidth().padding(FathomSpace.lg)) {
                 Text(
-                    "网页登录",
-                    fontSize = 13.sp,
-                    fontWeight = if (tab == 0) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (tab == 0) Color.White else Color.White.copy(alpha = 0.45f),
-                    modifier = Modifier.pressClick { tab = 0 }
+                    "登录网易云音乐",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = FathomColors.White
                 )
-                Text(
-                    "手机号登录",
-                    fontSize = 13.sp,
-                    fontWeight = if (tab == 1) FontWeight.SemiBold else FontWeight.Normal,
-                    color = if (tab == 1) Color.White else Color.White.copy(alpha = 0.45f),
-                    modifier = Modifier.pressClick { tab = 1 }
+                Spacer(Modifier.height(FathomSpace.md))
+                // 两个页签交给组件库的分段选择，不再手写两行 ``Text + pressClick``
+                FathomSegmented(
+                    items = listOf("网页登录", "手机号登录"),
+                    selected = if (tab == 0) "网页登录" else "手机号登录",
+                    onSelect = { tab = if (it == "网页登录") 0 else 1 }
                 )
-            }
-            Spacer(Modifier.height(14.dp))
-            if (tab == 0) {
-                Text(
-                    "在下面页面登录网易云（短信/二维码都行），登录成功会自动完成",
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.45f)
-                )
-                Spacer(Modifier.height(8.dp))
-                WebLoginView(state)
-            } else {
-                OutlinedTextField(
-                    value = phone,
-                    onValueChange = { phone = it.filter { c -> c.isDigit() }.take(11) },
-                    label = { Text("手机号") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
-                    colors = darkFieldColors()
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OutlinedTextField(
-                        value = code,
-                        onValueChange = { code = it.filter { c -> c.isDigit() }.take(6) },
-                        label = { Text("验证码") },
-                        singleLine = true,
-                        modifier = Modifier.weight(1f),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        colors = darkFieldColors()
+                Spacer(Modifier.height(FathomSpace.md))
+                if (tab == 0) {
+                    WebLoginView(state)
+                } else {
+                    FathomInput(
+                        state = phoneState,
+                        placeholder = "手机号",
+                        maxLines = 1,
+                        fade = false,
+                        modifier = Modifier.fillMaxWidth()
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        if (state.loginSending) "发送中…" else "获取验证码",
-                        fontSize = 12.sp,
-                        color = AppColor.Accent,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .pressClick(enabled = !state.loginSending) { state.sendLoginCode(phone) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    Spacer(Modifier.height(FathomSpace.sm))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        FathomInput(
+                            state = codeState,
+                            placeholder = "验证码",
+                            maxLines = 1,
+                            fade = false,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(Modifier.width(FathomSpace.xs))
+                        FathomButton(
+                            text = if (state.loginSending) "发送中…" else "获取验证码",
+                            onClick = { state.sendLoginCode(phone) },
+                            size = FathomButtonSize.Small,
+                            tone = FathomButtonTone.Secondary,
+                            enabled = !state.loginSending
+                        )
+                    }
+                    state.loginError?.let {
+                        Spacer(Modifier.height(FathomSpace.sm))
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FathomColors.Red
+                        )
+                    }
+                    Spacer(Modifier.height(FathomSpace.md))
+                    FathomButton(
+                        text = if (state.loginBusy) "登录中…" else "登录",
+                        onClick = { state.doLogin(phone, code) },
+                        size = FathomButtonSize.Medium,
+                        tone = FathomButtonTone.Primary,
+                        enabled = !state.loginBusy,
+                        modifier = Modifier.align(Alignment.End)
                     )
                 }
-                state.loginError?.let {
-                    Spacer(Modifier.height(8.dp))
-                    Text(it, fontSize = 11.sp, color = Color(0xFFFF6B6B))
-                }
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    if (state.loginBusy) "登录中…" else "登录",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.End)
-                        .pressClick(pressedScale = 0.94f, enabled = !state.loginBusy) { state.doLogin(phone, code) }
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(AppColor.Accent)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                Spacer(Modifier.height(FathomSpace.sm))
+                FathomButton(
+                    text = "取消",
+                    onClick = { state.closeLogin() },
+                    size = FathomButtonSize.Small,
+                    tone = FathomButtonTone.Transparent,
+                    modifier = Modifier.align(Alignment.End)
                 )
             }
-            Spacer(Modifier.height(12.dp))
-            Text(
-                "取消",
-                fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.6f),
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .pressClick { state.closeLogin() }
-                    .padding(horizontal = 8.dp, vertical = 6.dp)
-            )
         }
     }
 }
-
-/** 深色底上的输入框配色，保证文字看得清。 */
-@Composable
-private fun darkFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White,
-    focusedContainerColor = Color(0xFF232329),
-    unfocusedContainerColor = Color(0xFF232329),
-    cursorColor = AppColor.Accent,
-    focusedBorderColor = AppColor.Accent,
-    unfocusedBorderColor = Color.White.copy(alpha = 0.28f),
-    focusedLabelColor = Color.White.copy(alpha = 0.75f),
-    unfocusedLabelColor = Color.White.copy(alpha = 0.5f),
-)
 
 /** 网易云网页登录：官方页面在 App 内跑，登好之后从 CookieManager 取登录态。 */
 @Composable

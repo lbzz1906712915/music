@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Music" parent="android:Theme.Material.Light.NoActionBar">
+    <!-- 整屏压在封面光晕上（组件库透明档），系统窗口这一层必须是深底：
+         浅色 windowBackground 会在启动首帧和边角漏出白边，与主题直接冲突。 -->
+    <style name="Theme.Music" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
-        <item name="android:windowLightStatusBar">true</item>
-        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>
