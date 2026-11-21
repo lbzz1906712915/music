@@ -85,6 +85,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalConfiguration
@@ -119,6 +120,7 @@ import com.lbzz.guard.components.FathomChipShape
 import com.lbzz.guard.components.FathomChip
 import com.lbzz.guard.components.FathomCard
 import com.lbzz.guard.components.FathomRadius
+import com.lbzz.guard.components.FathomGlassMist
 import com.lbzz.guard.components.FathomGlassSurface
 import com.lbzz.guard.components.LocalFathomBackdrop
 import com.lbzz.guard.components.rememberFathomBackdrop
@@ -336,11 +338,10 @@ private fun BoxScope.AppOverlays(state: AppState) {
         QueueSheet(state)
     }
 
-    // 设置和其他抽屉统一：从下往上滑出的玻璃卡；设置内容多，给更高的面板
+    // 所有抽屉同一高度：面板高度只有 55% 一档，不按内容多寡分档。
     GlassBottomSheet(
         visible = state.showSettings,
-        onDismiss = { state.closeSettings() },
-        heightFraction = 0.92f
+        onDismiss = { state.closeSettings() }
     ) {
         SettingsDrawer(
             state = state,
@@ -352,8 +353,7 @@ private fun BoxScope.AppOverlays(state: AppState) {
     // 统一在 AppOverlays 里画在内容层之后，这样玻璃压在页面画面上，而不是压在自身上。
     GlassBottomSheet(
         visible = state.showComments,
-        onDismiss = { state.closeComments() },
-        heightFraction = 0.8f
+        onDismiss = { state.closeComments() }
     ) {
         CommentsSheet(state)
     }
@@ -401,13 +401,16 @@ private fun BoxScope.AppOverlays(state: AppState) {
 
     // 音源库（含音源管理）：整页浮在最上层，从设置抽屉进入，不占底部两页的翻页
     if (state.showLibrary) {
-        // 音源库整页放到一层暗纱上：卡片是薄雾，背景光晕从纱后面透出来。
-        // 这里不用整屏真模糊（FathomGlassSurface）：整页常驻，每帧一次全屏取样+模糊，
-        // 中端机拖不动；光学效果留给卡片和会出现的抽屉。
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(FathomColors.Bg)
+        // 整页也是一块玻璃：系统原生 backdrop 把下面的播放页/发现页糊掉，
+        // 页面自己不铺实心底，卡片再在这层玻璃上叠自己的薄玻璃。
+        // 整页也点名白雾：下面压着的是播放页/发现页的深色画面，黑雾会糊成一块黑。
+        // 浓度比抽屉更淡——这层面积最大，浓一点整页就发白了。
+        FathomGlassSurface(
+            modifier = Modifier.fillMaxSize(),
+            shape = RectangleShape,
+            blurRadius = 40.dp,
+            mist = FathomGlassMist.White,
+            mistAlpha = 0.10f,
         ) {
             SourceLibraryPage(state)
         }

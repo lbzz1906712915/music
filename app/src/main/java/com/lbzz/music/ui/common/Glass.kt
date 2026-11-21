@@ -28,27 +28,26 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import com.lbzz.guard.components.FathomColors
+import com.lbzz.guard.components.FathomGlassMist
 import com.lbzz.guard.components.FathomGlassSurface
 import com.lbzz.guard.components.FathomRadius
 import com.lbzz.music.data.AppState
 
 /**
- * 抽屉统一底：只压一层很淡的暗纱，保证白字站得住。
- * 真正的"磨砂"由外层面板的玻璃负责（[FathomGlassSurface]）：系统原生 backdrop 直接把
- * 下面的页面画面糊掉，这里不铺近不透明的黑，否则玻璃底下是一块实心黑板，看着就跟普通半透明容器一样。
+ * 抽屉内容容器。
+ *
+ * 面板本身已经是玻璃（[FathomGlassSurface]，系统原生 backdrop 在糊），
+ * 所以这里**不再压任何暗纱**：再铺一层黑就等于把刚糊好的玻璃盖回去，
+ * 表现就是"抽屉看着像普通半透明容器、根本没有模糊"。
+ * 白字靠面板自己的雾（黑雾/白雾）与边光站住，不靠内容层补底。
  */
 @Composable
 fun GlassBackdrop(
     state: AppState,
     modifier: Modifier = Modifier,
-    scrimAlpha: Float = 1f,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    Box(
-        modifier
-            .background(Color(0xFF000000).copy(alpha = 0.22f * scrimAlpha))
-    ) {
+    Box(modifier) {
         content()
     }
 }
@@ -115,15 +114,12 @@ fun GlassBottomSheet(
                             }
                         },
                     // 抽屉的玻璃要比卡片"厚"：模糊 40dp，底下的歌名/封面糊成一片色块。
-                    //
-                    // 为什么不再用深色染色：抽屉底下是播放页底部的近黑渐隐，纯黑上模糊还是纯黑，
-                    // 深色染色叠在纯黑上也还是纯黑——面板看起来就"完全透明"。
-                    // 磨砂必须比背后的黑更亮才看得见，所以这里用白霜：10% 白 + 一道上亮下暗的
-                    // 竖向高光，就是一块压在暗背景上的玻璃。
+                    // 雾显式点名白雾：聆的抽屉底下是播放页底部的近黑渐隐，深色档默认的黑雾
+                    // 压在纯黑上还是纯黑，面板看起来就跟没做玻璃一样。白雾淡淡的才看得见磨砂。
                     shape = RoundedCornerShape(topStart = FathomRadius.sheet, topEnd = FathomRadius.sheet),
                     blurRadius = 40.dp,
-                    tint = FathomColors.White,
-                    tintAlpha = 0.12f,
+                    mist = FathomGlassMist.White,
+                    mistAlpha = 0.14f,
                 ) {
                     content()
                 }

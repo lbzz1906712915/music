@@ -1,7 +1,6 @@
 package com.lbzz.music.ui.source
 
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -80,7 +79,6 @@ fun SourceLibraryPage(state: AppState) {
     Column(
         Modifier
             .fillMaxSize()
-            .background(FathomColors.Bg)
             .statusBarsPadding()
             .navigationBarsPadding()
             .padding(horizontal = FathomSpace.pageEdge)

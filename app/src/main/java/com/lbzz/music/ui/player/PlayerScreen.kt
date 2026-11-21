@@ -895,7 +895,8 @@ internal fun CommentsSheet(state: AppState) {
     Column(
         Modifier
             .fillMaxWidth()
-            .fillMaxHeight(0.75f)
+            // 面板高度由抽屉统一给（55%），内容要铺满，不能再按比例缩一次——缩完底下就留一条空白
+            .fillMaxSize()
     ) {
         Row(
             Modifier
