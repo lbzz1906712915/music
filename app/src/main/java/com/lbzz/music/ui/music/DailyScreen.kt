@@ -1,5 +1,7 @@
 package com.lbzz.music.ui.music
 
+import com.lbzz.guard.components.FathomColors
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -30,7 +32,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
-import com.lbzz.music.ui.common.GlassBackdrop
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.pressClick
 import com.lbzz.music.ui.theme.AppColor
@@ -38,7 +39,7 @@ import com.lbzz.music.ui.theme.AppColor
 /** 每日推荐列表：按当天算好的顺序展示，点任意一首就从这里开始播。 */
 @Composable
 fun DailyScreen(state: AppState, onClose: () -> Unit) {
-    GlassBackdrop(state = state) {
+    Box {
     val tracks = state.dailyTracks
     Column(
         Modifier
@@ -54,16 +55,16 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
         ) {
             Text(
                 "每日推荐",
-                fontSize = 17.sp,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = FathomColors.White,
                 modifier = Modifier.weight(1f)
             )
             if (tracks.isNotEmpty()) {
                 Text(
                     "${tracks.size} 首",
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.62f)
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FathomColors.White.copy(alpha = 0.62f)
                 )
             }
         }
@@ -77,14 +78,14 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
             ) {
                 Text(
                     if (state.dailyLoading) "正在向网易云要推荐…" else state.dailyError ?: "还没拿到推荐",
-                    fontSize = 13.sp,
-                    color = Color.White.copy(alpha = 0.4f)
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FathomColors.White.copy(alpha = 0.4f)
                 )
                 if (!state.dailyLoading) {
                     Spacer(Modifier.height(10.dp))
                     Text(
                         "重新获取",
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = AppColor.Accent,
                         modifier = Modifier
                             .pressClick { state.retryDaily() }
@@ -106,22 +107,22 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
                 ) {
                     Text(
                         "${index + 1}",
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.4f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FathomColors.White.copy(alpha = 0.4f),
                         modifier = Modifier.width(26.dp)
                     )
                     Column(Modifier.weight(1f)) {
                         Text(
                             track.title,
-                            fontSize = 14.sp,
-                            color = if (active) AppColor.Accent else Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) AppColor.Accent else FathomColors.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             track.artist,
-                            fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.62f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FathomColors.White.copy(alpha = 0.62f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

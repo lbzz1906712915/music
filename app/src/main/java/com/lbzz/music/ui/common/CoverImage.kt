@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.lbzz.guard.components.FathomColors
 import java.io.BufferedInputStream
 import java.net.HttpURLConnection
 import java.net.URL
@@ -409,11 +410,13 @@ fun CoverAuraBackground(
     url: String,
     colors: List<Long>,
     modifier: Modifier = Modifier,
+    /** 浅色档：不压暗封面，改用白色薄雾把封面调成浅色底，保住色相又不糊字。 */
+    light: Boolean = false,
 ) {
     val aura by produceState<Bitmap?>(initialValue = null, url) {
         value = coverAura(url)
     }
-    Box(modifier.fillMaxSize().background(Color(0xFF0B0B0F))) {
+    Box(modifier.fillMaxSize().background(if (light) FathomColors.Bg else Color(0xFF0B0B0F))) {
         Crossfade(targetState = aura, animationSpec = tween(600), label = "coverAura") { bmp ->
             if (bmp == null) {
                 PaletteBackground(colors = colors, animated = false)
@@ -425,19 +428,36 @@ fun CoverAuraBackground(
                     filterQuality = FilterQuality.Low,
                     modifier = Modifier.fillMaxSize()
                 )
-                // 压暗：留一点封面色，但白字和歌词要站得住
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color(0xFF0B0B0F).copy(alpha = 0.25f),
-                                0.45f to Color(0xFF0B0B0F).copy(alpha = 0.55f),
-                                1f to Color(0xFF0B0B0F).copy(alpha = 0.92f),
+                if (!light) {
+                    // 压暗：留一点封面色，但白字和歌词要站得住
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0f to Color(0xFF0B0B0F).copy(alpha = 0.25f),
+                                    0.45f to Color(0xFF0B0B0F).copy(alpha = 0.55f),
+                                    1f to Color(0xFF0B0B0F).copy(alpha = 0.92f),
+                                )
                             )
-                        )
-                )
+                    )
+                }
             }
+        }
+        // 浅色档的白色薄雾压在整个底图（含封面未加载时的色斑兜底）之上：
+        // 上段薄一点让封面色相透出来，越往下越实，底部控制区仍是干净的亮底。
+        if (light) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.White.copy(alpha = 0.46f),
+                            0.5f to Color.White.copy(alpha = 0.6f),
+                            1f to Color.White.copy(alpha = 0.82f),
+                        )
+                    )
+            )
         }
     }
 }

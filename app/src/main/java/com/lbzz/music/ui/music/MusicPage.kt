@@ -1,5 +1,7 @@
 package com.lbzz.music.ui.music
 
+import com.lbzz.guard.components.FathomColors
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
@@ -41,6 +43,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -69,6 +72,9 @@ import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.pressClick
 import com.lbzz.music.ui.common.scrollingEdgeFade
 import androidx.compose.foundation.lazy.rememberLazyListState
+import com.lbzz.guard.components.FathomGlassSurface
+import com.lbzz.guard.components.FathomThemeMode
+import com.lbzz.guard.components.FathomThemeState
 import com.lbzz.music.ui.theme.AppColor
 
 @Composable
@@ -88,7 +94,7 @@ fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> U
                 .padding(start = 16.dp, end = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("聆", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("聆", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FathomColors.White)
             Spacer(Modifier.weight(1f))
             Box(
                 Modifier
@@ -96,7 +102,7 @@ fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> U
                     .pressClick(onClick = onOpenSettings),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = Color.White.copy(alpha = 0.62f))
+                Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = FathomColors.White.copy(alpha = 0.62f))
             }
         }
 
@@ -155,9 +161,11 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
     val grouped = remember(state.rankings) { groupRankings(state.rankings) }
     val listState = rememberLazyListState()
     LazyColumn(
-        // 榜单还能上下滚的时候边缘轻微渐隐；滚到头就恢复清晰
+        // 榜单还能上下滚的时候边缘轻微渐隐；滚到头就恢复清晰。
+        // 列表上边界必须自己裁死：滚动内容、玻璃卡片的底和阴影都不许越出这个矩形。
         Modifier
             .fillMaxSize()
+            .clipToBounds()
             .scrollingEdgeFade(listState),
         state = listState,
         contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 28.dp)
@@ -191,7 +199,7 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
                                         Modifier
                                             .size(tileSize)
                                             .clip(RoundedCornerShape(12.dp))
-                                            .background(Color.White.copy(alpha = 0.12f))
+                                            .background(FathomColors.White.copy(alpha = 0.12f))
                                     )
                                 }
                             }
@@ -205,7 +213,7 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
                                     .fillMaxWidth()
                                     .height(56.dp)
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color.White.copy(alpha = 0.12f))
+                                    .background(FathomColors.White.copy(alpha = 0.12f))
                             )
                         }
                     }
@@ -268,13 +276,17 @@ private fun SongsResult(state: AppState, isTablet: Boolean) {
         ) {
             Text(
                 if (state.searching) "正在搜索…" else state.searchError ?: "没有匹配的歌曲",
-                fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.4f)
+                style = MaterialTheme.typography.bodyMedium,
+                color = FathomColors.White.copy(alpha = 0.4f)
             )
         }
         return
     }
-    LazyColumn(Modifier.fillMaxWidth()) {
+    LazyColumn(
+        Modifier
+            .fillMaxWidth()
+            .clipToBounds()
+    ) {
         if (isTablet) {
             items(
                 items = state.visibleTracks.chunked(2),
@@ -311,9 +323,9 @@ private fun SongsResult(state: AppState, isTablet: Boolean) {
         item {
             Text(
                 "搜索来自网易云，播放地址由音源脚本解析。点歌后若没声音，去设置里点一次“测试”。",
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall,
                 lineHeight = 17.sp,
-                color = Color.White.copy(alpha = 0.4f),
+                color = FathomColors.White.copy(alpha = 0.4f),
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
             )
         }
@@ -332,13 +344,17 @@ private fun AlbumsResult(state: AppState, isTablet: Boolean) {
         ) {
             Text(
                 if (state.searching) "正在搜索…" else "没有匹配的专辑",
-                fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.4f)
+                style = MaterialTheme.typography.bodyMedium,
+                color = FathomColors.White.copy(alpha = 0.4f)
             )
         }
         return
     }
-    LazyColumn(Modifier.fillMaxWidth()) {
+    LazyColumn(
+        Modifier
+            .fillMaxWidth()
+            .clipToBounds()
+    ) {
         if (isTablet) {
             items(
                 items = state.albums.chunked(2),
@@ -387,15 +403,15 @@ private fun AlbumRow(
         Column(Modifier.weight(1f)) {
             Text(
                 album.name,
-                fontSize = 14.sp,
-                color = Color.White,
+                style = MaterialTheme.typography.labelLarge,
+                color = FathomColors.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 album.artist,
-                fontSize = 11.sp,
-                color = Color.White.copy(alpha = 0.62f),
+                style = MaterialTheme.typography.labelSmall,
+                color = FathomColors.White.copy(alpha = 0.62f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -404,8 +420,8 @@ private fun AlbumRow(
             Text(
                 java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
                     .format(java.util.Date(album.publishTime)),
-                fontSize = 11.sp,
-                color = Color.White.copy(alpha = 0.4f)
+                style = MaterialTheme.typography.labelSmall,
+                color = FathomColors.White.copy(alpha = 0.4f)
             )
         }
     }
@@ -432,6 +448,15 @@ private fun SearchBar(
             state = field,
             placeholder = "搜索歌曲、歌手",
             maxLines = 1,
+            // 搜索框不做玻璃：方寸一方的小框叠雾只会像"框自己发亮"，
+            // 退回薄底：底色按主题反着来——浅色档铺浅白（Card 半透），
+            // 深色档铺浅黑（白 7% 压在深底上），两档都是半透，不盖成实心
+            glass = false,
+            fill = if (FathomThemeState.mode == FathomThemeMode.Light) {
+                FathomColors.Card.copy(alpha = 0.5f)
+            } else {
+                FathomColors.White.copy(alpha = 0.07f)
+            },
             onImeSend = onSearch,
             modifier = Modifier.weight(1f)
         )
@@ -469,58 +494,70 @@ private fun PlayBadge(modifier: Modifier = Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun LikedCard(state: AppState, modifier: Modifier = Modifier) {
-    Row(
-        modifier
+    // 歌单入口走组件库玻璃：压在封面光晕上，靠雾面和断光边成板。
+    // 列表里的卡片必须关掉原生 backdrop 模糊：它不是普通画布内容，列表的裁切和渐隐图层
+    // 管不住，上滑时那块糊底会跑到搜索框上面（组件库口径：列表卡片关 blur，省合成开销）。
+    FathomGlassSurface(
+        modifier = modifier
             .fillMaxWidth()
             .height(96.dp)
-            .pressClick(pressedScale = 0.97f) { state.showLiked = true }
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .pressClick(pressedScale = 0.97f) { state.showLiked = true },
+        shape = RoundedCornerShape(14.dp),
+        blurBackground = false,
+        // 模糊关掉后底色走调用点自己的薄底，保持原来"透出封面一点色"的观感
+        fallback = FathomColors.White.copy(alpha = 0.07f),
+        // 雾跟其他卡片一条口径：不点名雾、不压浓度，交给组件库按主题走
+        // （浅色档白雾 0.24、深色/透明档黑雾 0.24），别拿面板那档薄雾让这张卡跟邻居不是一套材质
     ) {
-        Box(
+        Row(
             Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFFFF8A80), Color(0xFFD32F2F)))),
-            contentAlignment = Alignment.Center
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(Icons.Filled.Favorite, null, Modifier.size(26.dp), tint = Color.White)
-            Text(
-                "${state.likedTracks.size}",
-                fontSize = 9.sp,
-                color = Color.White.copy(alpha = 0.85f),
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(end = 6.dp, top = 5.dp)
-            )
-            PlayBadge(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 5.dp, bottom = 5.dp),
-                onClick = {
-                    val list = state.likedTracks
-                    if (list.isNotEmpty()) {
-                        state.playList(list, "我喜欢的音乐")
+            Box(
+                Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFFFF8A80), Color(0xFFD32F2F)))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.Favorite, null, Modifier.size(26.dp), tint = Color.White)
+                Text(
+                    "${state.likedTracks.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(end = 6.dp, top = 5.dp)
+                )
+                PlayBadge(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 5.dp, bottom = 5.dp),
+                    onClick = {
+                        val list = state.likedTracks
+                        if (list.isNotEmpty()) {
+                            state.playList(list, "收藏音乐")
+                        }
                     }
-                }
-            )
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("收藏音乐", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = FathomColors.White)
+                Spacer(Modifier.height(3.dp))
+                val sub = "${state.likedTracks.size} 首"
+                Text(
+                    sub,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FathomColors.White.copy(alpha = 0.62f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(Icons.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = FathomColors.White.copy(alpha = 0.4f))
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("我喜欢的音乐", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Spacer(Modifier.height(3.dp))
-            val sub = "${state.likedTracks.size} 首"
-            Text(
-                sub,
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.62f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Icon(Icons.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.4f))
     }
 }
 
@@ -548,9 +585,9 @@ private fun TrackRow(
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
             Text(
                 track.title,
-                fontSize = 14.sp,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Medium,
-                color = if (active) AppColor.Accent else Color.White,
+                color = if (active) AppColor.Accent else FathomColors.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -560,8 +597,8 @@ private fun TrackRow(
                 } else {
                     track.artist
                 },
-                fontSize = 11.sp,
-                color = Color.White.copy(alpha = 0.62f),
+                style = MaterialTheme.typography.labelSmall,
+                color = FathomColors.White.copy(alpha = 0.62f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -606,17 +643,17 @@ private fun ChartTile(item: RankItem, size: androidx.compose.ui.unit.Dp, onClick
         Spacer(Modifier.height(8.dp))
         Text(
             item.name,
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.Medium,
-            color = Color.White,
+            color = FathomColors.White,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
         Spacer(Modifier.height(2.dp))
         Text(
             item.note,
-            fontSize = 10.sp,
-            color = Color.White.copy(alpha = 0.42f),
+            style = MaterialTheme.typography.labelSmall,
+            color = FathomColors.White.copy(alpha = 0.42f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
@@ -627,59 +664,67 @@ private fun ChartTile(item: RankItem, size: androidx.compose.ui.unit.Dp, onClick
 /** 每日推荐入口卡。 */
 @Composable
 private fun DailyCard(state: AppState, modifier: Modifier = Modifier) {
-    Row(
-        modifier
+    // 同上：列表卡片不挂原生 backdrop 模糊，否则滚动时糊底会溢出列表上边界
+    FathomGlassSurface(
+        modifier = modifier
             .fillMaxWidth()
             .height(96.dp)
-            .pressClick(pressedScale = 0.97f) { state.openDaily() }
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.08f))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .pressClick(pressedScale = 0.97f) { state.openDaily() },
+        shape = RoundedCornerShape(14.dp),
+        blurBackground = false,
+        fallback = FathomColors.White.copy(alpha = 0.07f),
+        // 同「我喜欢的」：雾交回组件库按主题取，跟榜单单据一套材质
     ) {
-        Box(
+        Row(
             Modifier
-                .size(72.dp)
-                .clip(RoundedCornerShape(10.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF8E6CEF), Color(0xFF3F51B5)))),
-            contentAlignment = Alignment.Center
+                .fillMaxSize()
+                .padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                Icons.Filled.DateRange,
-                contentDescription = null,
-                modifier = Modifier.size(28.dp),
-                tint = Color.White.copy(alpha = 0.6f)
-            )
-            PlayBadge(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 4.dp, bottom = 4.dp),
-                onClick = {
-                    val list = state.dailyTracks
-                    if (list.isEmpty()) {
-                        state.openDaily()
-                    } else {
-                        state.playList(list, "今日推荐")
+            Box(
+                Modifier
+                    .size(72.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF8E6CEF), Color(0xFF3F51B5)))),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Filled.DateRange,
+                    contentDescription = null,
+                    modifier = Modifier.size(28.dp),
+                    tint = Color.White.copy(alpha = 0.6f)
+                )
+                PlayBadge(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 4.dp, bottom = 4.dp),
+                    onClick = {
+                        val list = state.dailyTracks
+                        if (list.isEmpty()) {
+                            state.openDaily()
+                        } else {
+                            state.playList(list, "今日推荐")
+                        }
                     }
-                }
-            )
+                )
+            }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text("每日推荐", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = FathomColors.White)
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    when {
+                        state.dailyLoading -> "正在按你的口味生成…"
+                        state.dailyTracks.isEmpty() -> "每天更新一次"
+                        else -> "${state.dailyTracks.size} 首 · 每天更新"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FathomColors.White.copy(alpha = 0.62f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Icon(Icons.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = FathomColors.White.copy(alpha = 0.4f))
         }
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text("每日推荐", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
-            Spacer(Modifier.height(3.dp))
-            Text(
-                when {
-                    state.dailyLoading -> "正在按你的口味生成…"
-                    state.dailyTracks.isEmpty() -> "每天更新一次"
-                    else -> "${state.dailyTracks.size} 首 · 每天更新"
-                },
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.62f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        Icon(Icons.Filled.KeyboardArrowRight, null, Modifier.size(20.dp), tint = Color.White.copy(alpha = 0.4f))
     }
 }

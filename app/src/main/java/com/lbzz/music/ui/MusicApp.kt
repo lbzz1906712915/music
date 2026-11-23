@@ -52,7 +52,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import com.lbzz.music.ui.common.AvatarImage
-import com.lbzz.music.ui.common.GlassBackdrop
 import com.lbzz.music.ui.common.GlassBottomSheet
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.CoverAuraBackground
@@ -120,8 +119,12 @@ import com.lbzz.guard.components.FathomChipShape
 import com.lbzz.guard.components.FathomChip
 import com.lbzz.guard.components.FathomCard
 import com.lbzz.guard.components.FathomRadius
+import com.lbzz.guard.components.FathomGlass
 import com.lbzz.guard.components.FathomGlassMist
 import com.lbzz.guard.components.FathomGlassSurface
+import com.lbzz.guard.components.FathomThemeState
+import com.lbzz.guard.components.FathomThemeMode
+import com.lbzz.guard.components.FathomSwitchRow
 import com.lbzz.guard.components.LocalFathomBackdrop
 import com.lbzz.guard.components.rememberFathomBackdrop
 import com.lbzz.guard.components.fathomBackdropSource
@@ -132,6 +135,7 @@ import com.lbzz.guard.components.FathomSegmented
 import com.lbzz.guard.components.FathomSlider
 import com.lbzz.guard.components.FathomSpace
 import com.lbzz.guard.components.FathomToggleSwitch
+import com.lbzz.music.ui.theme.AppThemeChoice
 import com.lbzz.music.update.UpdateCenter
 import com.lbzz.music.update.UpdateState
 import com.lbzz.music.ui.common.pressClick
@@ -227,6 +231,9 @@ fun MusicApp(openRequest: Int = 0) {
                     colors = pagePalette.ifEmpty {
                         listOf(state.current.coverStart, state.current.coverEnd)
                     },
+                    // 浅色档由底图自己把封面调成浅雾：上薄下厚，封面色相透得出来，
+                    // 不再在外面盖一层 0.86 白把封面糊成一片灰白。
+                    light = FathomThemeState.mode == FathomThemeMode.Light,
                     modifier = Modifier
                         .fillMaxSize()
                         // 翻页视差：背景按滑动进度反向挪 6%，在绘制阶段读偏移，不参与重组
@@ -390,7 +397,7 @@ private fun BoxScope.AppOverlays(state: AppState) {
         visible = state.showLiked,
         onDismiss = { state.showLiked = false }
     ) {
-        GlassBackdrop(state = state, modifier = Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             LikedSheetContent(state)
         }
     }
@@ -403,14 +410,20 @@ private fun BoxScope.AppOverlays(state: AppState) {
     if (state.showLibrary) {
         // 整页也是一块玻璃：系统原生 backdrop 把下面的播放页/发现页糊掉，
         // 页面自己不铺实心底，卡片再在这层玻璃上叠自己的薄玻璃。
-        // 整页也点名白雾：下面压着的是播放页/发现页的深色画面，黑雾会糊成一块黑。
-        // 浓度比抽屉更淡——这层面积最大，浓一点整页就发白了。
+        // 整页也点名白雾：下面压着的是播放页/发现页的深色画面，黑雾会糊成一块黑
+        // （跟抽屉同一条口径：大面板不吃 Auto）。浓度比抽屉更淡——这层面积最大。
         FathomGlassSurface(
             modifier = Modifier.fillMaxSize(),
             shape = RectangleShape,
             blurRadius = 40.dp,
             mist = FathomGlassMist.White,
-            mistAlpha = 0.10f,
+            mistAlpha = if (FathomThemeState.mode == FathomThemeMode.Light) {
+                FathomGlass.defaultMistAlpha(FathomGlassMist.White)
+            } else {
+                0.10f
+            },
+            // 整页也是玻璃背板：音源库里的卡片、按钮跟着切玻璃
+            panel = true,
         ) {
             SourceLibraryPage(state)
         }
@@ -456,15 +469,16 @@ private fun BoxScope.AppOverlays(state: AppState) {
 private fun MiniPlayer(state: AppState, onOpen: () -> Unit) {
     // 只读歌名/封面这类换歌才变的状态；进度在绘制阶段单独读，见下方进度条
     val track = state.current
-    // 卡片宽度收窄靠外边距，不是靠拉大圆角；圆角只是常规圆角。
-    // 条自身上一块玻璃：封面光晕从下面透上来，比铺一层半透明黑更像"贴在画面上"。
-    FathomGlassSurface(
+    // 只在发现/搜索页出现（播放页那侧 alpha 归零），底下就一块单色页面底，
+    // 没有可透的画面，做玻璃只是白烧一次模糊——这里直接用实心卡面（2026-11-23 用户定）。
+    Box(
         modifier = Modifier
             .padding(horizontal = 20.dp)
             .padding(bottom = 10.dp)
             .fillMaxWidth()
+            .clip(RoundedCornerShape(FathomRadius.pill))
+            .background(FathomColors.Card)
             .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(FathomRadius.pill),
     ) {
         val density = androidx.compose.ui.platform.LocalDensity.current
         val swipeThreshold = with(density) { 48.dp.toPx() }
@@ -521,16 +535,16 @@ private fun MiniPlayer(state: AppState, onOpen: () -> Unit) {
             ) {
                 Text(
                     track.title,
-                    fontSize = 14.sp,
+                    style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Medium,
-                    color = Color.White,
+                    color = FathomColors.White,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     track.artist,
-                    fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.6f),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FathomColors.White.copy(alpha = 0.6f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -541,7 +555,7 @@ private fun MiniPlayer(state: AppState, onOpen: () -> Unit) {
                     .pressClick { state.togglePlay() },
                 contentAlignment = Alignment.Center
             ) {
-                PlayPauseGlyph(state.playing, Modifier.size(24.dp), Color.White)
+                PlayPauseGlyph(state.playing, Modifier.size(24.dp), FathomColors.White)
             }
             Box(
                 Modifier
@@ -553,7 +567,7 @@ private fun MiniPlayer(state: AppState, onOpen: () -> Unit) {
                     painter = androidx.compose.ui.res.painterResource(com.lbzz.music.R.drawable.ic_flat_queue),
                     contentDescription = "播放列表",
                     modifier = Modifier.size(21.dp),
-                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.White)
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(FathomColors.White)
                 )
             }
         }
@@ -596,13 +610,13 @@ private fun LikedSheetContent(state: AppState) {
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("我喜欢的音乐", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("收藏音乐", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FathomColors.White)
             Spacer(Modifier.width(8.dp))
-            Text("${liked.size} 首", fontSize = 12.sp, color = Color.White.copy(alpha = 0.62f))
+            Text("${liked.size} 首", style = MaterialTheme.typography.bodySmall, color = FathomColors.White.copy(alpha = 0.62f))
             Spacer(Modifier.weight(1f))
             Text(
                 if (state.importing) "导入中…" else "导入歌单",
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
                 color = AppColor.Accent,
                 modifier = Modifier.clickable(enabled = !state.importing) { showImport = true }
@@ -625,7 +639,7 @@ private fun LikedSheetContent(state: AppState) {
                     .height(160.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Text("还没有收藏歌曲", fontSize = 13.sp, color = Color.White.copy(alpha = 0.4f))
+                Text("还没有收藏歌曲", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
             }
         } else {
             LazyColumn(Modifier.fillMaxWidth()) {
@@ -636,7 +650,7 @@ private fun LikedSheetContent(state: AppState) {
                             .animateItem()
                             .fillMaxWidth()
                             .clickable {
-                                state.playFromList(liked, track, "我喜欢的音乐")
+                                state.playFromList(liked, track, "收藏音乐")
                                 state.showLiked = false
                             }
                             .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -647,16 +661,16 @@ private fun LikedSheetContent(state: AppState) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 track.title,
-                                fontSize = 14.sp,
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Medium,
-                                color = Color.White,
+                                color = FathomColors.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 "${track.artist} · ${track.album}",
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.62f),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FathomColors.White.copy(alpha = 0.62f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -688,7 +702,7 @@ fun CollapseButton(onClick: () -> Unit) {
             .pressClick(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(Icons.Filled.KeyboardArrowDown, "收起", Modifier.size(26.dp), tint = Color.White)
+        Icon(Icons.Filled.KeyboardArrowDown, "收起", Modifier.size(26.dp), tint = FathomColors.White)
     }
 }
 
@@ -745,7 +759,7 @@ private fun ImportDialog(importing: Boolean, onDismiss: () -> Unit, onImport: (S
  */
 @Composable
 private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
-    GlassBackdrop(state = state, modifier = modifier) {
+    Box(modifier) {
         Column(
             Modifier
                 .fillMaxSize()
@@ -759,7 +773,7 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
                     .padding(horizontal = 18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("设置", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("设置", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FathomColors.White)
             }
             LazyColumn(
                 Modifier.fillMaxSize(),
@@ -774,6 +788,26 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
                 item { SettingsSectionLabel("显示") }
                 item {
                     SettingsCard {
+                        // 主题走组件库的分段选择：跟随 / 深色 / 浅色，三档等宽
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                "主题",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = FathomColors.White
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            FathomSegmented(
+                                items = AppThemeChoice.entries,
+                                selected = state.themeChoice,
+                                onSelect = { state.chooseTheme(it) },
+                                label = { it.label },
+                            )
+                        }
+                        SettingsDivider()
                         SettingsSliderRow(
                             label = "字体大小",
                             value = state.fontScale,
@@ -798,7 +832,20 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
                     }
                 }
                 item { SettingsSectionLabel("缓存") }
-                item { SettingsCard { DrawerCache(state) } }
+                item {
+                    // 缓存是一个设置组：开关和统计是同一件事的两行，走卡内分隔线，
+                    // 不再拆成两张卡挨着放（那样两张卡会贴在一起，像渲染错了）
+                    SettingsCard {
+                        FathomSwitchRow(
+                            title = "自动缓存下一曲",
+                            checked = state.autoCacheNext,
+                            onCheckedChange = { state.chooseAutoCacheNext(it) },
+                            subtitle = "提前下好下一首，切歌不用等解析",
+                        )
+                        SettingsDivider()
+                        DrawerCache(state)
+                    }
+                }
                 item { SettingsSectionLabel("关于") }
                 item { DrawerUpdate(state) }
             }
@@ -824,7 +871,7 @@ private fun SettingsDivider() {
 /** 分区标题：比正文小一号、低一档亮度，靠留白分组而不是靠大面积卡片。 */
 @Composable
 private fun SettingsSectionLabel(text: String) {
-    SectionLabel(text, Modifier.padding(start = 4.dp, top = 14.dp, bottom = 6.dp))
+    SectionLabel(text, Modifier.padding(start = 4.dp, top = FathomSpace.sectionGap, bottom = FathomSpace.sm))
 }
 
 /** 卡片里的一行滑条：标题与当前百分比同一行，滑条铺满下一行。 */
@@ -843,14 +890,14 @@ private fun SettingsSliderRow(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 label,
-                fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.88f),
+                style = MaterialTheme.typography.bodyMedium,
+                color = FathomColors.White.copy(alpha = 0.88f),
                 modifier = Modifier.weight(1f)
             )
             Text(
                 "${(value * 100).roundToInt()}%",
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.55f)
+                style = MaterialTheme.typography.bodySmall,
+                color = FathomColors.White.copy(alpha = 0.55f)
             )
         }
         FathomSlider(
@@ -900,11 +947,11 @@ private fun DrawerAutoPlayRow(state: AppState) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
-            Text("打开软件自动播放", fontSize = 13.sp, color = Color.White)
+            Text("打开软件自动播放", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White)
             Text(
                 "关掉后进软件只恢复上次曲目，不自己出声",
-                fontSize = 10.sp,
-                color = Color.White.copy(alpha = 0.4f),
+                style = MaterialTheme.typography.labelSmall,
+                color = FathomColors.White.copy(alpha = 0.4f),
                 modifier = Modifier.padding(top = 1.dp)
             )
         }
@@ -926,11 +973,11 @@ private fun DrawerCache(state: AppState) {
     ) {
         // 左：固定缓存
         Column(Modifier.weight(1f)) {
-            Text("已缓存", fontSize = 10.sp, color = Color.White.copy(alpha = 0.42f))
+            Text("已缓存", style = MaterialTheme.typography.labelSmall, color = FathomColors.White.copy(alpha = 0.42f))
             Text(
                 "${state.fixedCacheSongs} 首 · ${formatBytes(state.fixedCacheBytes)}",
-                fontSize = 12.5.sp,
-                color = Color.White,
+                style = MaterialTheme.typography.bodySmall,
+                color = FathomColors.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp)
@@ -938,11 +985,11 @@ private fun DrawerCache(state: AppState) {
         }
         // 中：可清理
         Column(Modifier.weight(1f)) {
-            Text("可清理", fontSize = 10.sp, color = Color.White.copy(alpha = 0.42f))
+            Text("可清理", style = MaterialTheme.typography.labelSmall, color = FathomColors.White.copy(alpha = 0.42f))
             Text(
                 if (empty) "无" else "${state.clearableCacheSongs} 首 · ${formatBytes(state.clearableCacheBytes)}",
-                fontSize = 12.5.sp,
-                color = if (empty) Color.White.copy(alpha = 0.45f) else Color.White,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (empty) FathomColors.White.copy(alpha = 0.45f) else FathomColors.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp)
@@ -1022,13 +1069,13 @@ private fun DrawerUpdate(app: AppState) {
                 .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("版本", fontSize = 13.sp, color = Color.White.copy(alpha = 0.88f))
+            Text("版本", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.88f))
             Spacer(Modifier.weight(1f))
             Text(
                 versionName,
-                fontSize = 12.sp,
+                style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                color = Color.White.copy(alpha = 0.55f)
+                color = FathomColors.White.copy(alpha = 0.55f)
             )
         }
     }
@@ -1057,7 +1104,7 @@ private fun AccountHeader(state: AppState) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
-            .background(Color.White.copy(alpha = 0.055f))
+            .background(FathomColors.White.copy(alpha = 0.055f))
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1068,26 +1115,26 @@ private fun AccountHeader(state: AppState) {
                 Modifier
                     .size(38.dp)
                     .clip(CircleShape)
-                    .background(Color.White.copy(alpha = 0.08f)),
+                    .background(FathomColors.White.copy(alpha = 0.08f)),
                 contentAlignment = Alignment.Center
             ) {
-                Text("云", fontSize = 14.sp, color = Color.White.copy(alpha = 0.6f))
+                Text("云", style = MaterialTheme.typography.labelLarge, color = FathomColors.White.copy(alpha = 0.6f))
             }
         }
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 if (state.loggedIn) state.loginNickname else "未登录",
-                fontSize = 14.sp,
+                style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White,
+                color = FathomColors.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 status,
-                fontSize = 10.5.sp,
-                color = Color.White.copy(alpha = 0.45f),
+                style = MaterialTheme.typography.labelSmall,
+                color = FathomColors.White.copy(alpha = 0.45f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 1.dp)
@@ -1096,8 +1143,8 @@ private fun AccountHeader(state: AppState) {
         if (state.loggedIn) {
             Text(
                 if (state.syncingLikes) "同步中" else "同步",
-                fontSize = 12.sp,
-                color = if (state.syncingLikes) Color.White.copy(alpha = 0.4f) else AppColor.Accent,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (state.syncingLikes) FathomColors.White.copy(alpha = 0.4f) else AppColor.Accent,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .pressClick(enabled = !state.syncingLikes) { state.syncLikedFromAccount() }
@@ -1105,8 +1152,8 @@ private fun AccountHeader(state: AppState) {
             )
             Text(
                 "退出",
-                fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.5f),
+                style = MaterialTheme.typography.bodySmall,
+                color = FathomColors.White.copy(alpha = 0.5f),
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .pressClick { state.logout() }
@@ -1115,9 +1162,9 @@ private fun AccountHeader(state: AppState) {
         } else {
             Text(
                 "登录",
-                fontSize = 12.5.sp,
+                style = MaterialTheme.typography.bodySmall,
                 fontWeight = FontWeight.Medium,
-                color = Color.White,
+                color = FathomColors.White,
                 modifier = Modifier
                     .pressClick(pressedScale = 0.94f) { state.openLogin() }
                     .clip(RoundedCornerShape(10.dp))

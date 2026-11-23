@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 桌面长按图标的静态菜单：收藏音乐在上、每日推荐在下（2026-11-23 用户定）。
+     顺序就是这里声明的先后（系统按声明序给 rank），收藏放前面。
+     点进来由 ShortcutPlayActivity 认 action，直接后台起播，不打开界面。 -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="liked"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_liked"
+        android:shortcutShortLabel="@string/shortcut_liked_short"
+        android:shortcutLongLabel="@string/shortcut_liked_long">
+        <intent
+            android:action="com.lbzz.music.action.LIKED"
+            android:targetPackage="com.lbzz.music"
+            android:targetClass="com.lbzz.music.ShortcutPlayActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="daily"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_daily"
+        android:shortcutShortLabel="@string/shortcut_daily_short"
+        android:shortcutLongLabel="@string/shortcut_daily_long">
+        <intent
+            android:action="com.lbzz.music.action.DAILY"
+            android:targetPackage="com.lbzz.music"
+            android:targetClass="com.lbzz.music.ShortcutPlayActivity" />
+    </shortcut>
+</shortcuts>

@@ -2,6 +2,9 @@ package com.lbzz.music.data
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
+import android.util.Log
+import android.widget.Toast
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -17,9 +20,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.lbzz.music.playback.PlayerHolder
 import com.lbzz.music.playback.TuningController
+import com.lbzz.music.ui.theme.AppThemeChoice
+import com.lbzz.music.ui.theme.AppThemeStore
 import com.lbzz.music.ui.common.configureCoverCache
 import com.lbzz.music.ui.common.deleteCoverCache
-import com.lbzz.music.source.LxEngine
+import com.lbzz.music.source.QuickJsEngine
+import com.lbzz.music.source.ScriptSpec
+import com.lbzz.music.source.SourceEngine
 import com.lbzz.music.source.SourceLibrary
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,6 +38,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -44,10 +52,14 @@ import java.lang.ref.WeakReference
 class AppState(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
-    private val engine = LxEngine(context)
     /** 音源库：浏览远端监测清单、按需导入单个 .js。 */
     val library = SourceLibrary(context)
     private val prefs = context.getSharedPreferences("music_state", Context.MODE_PRIVATE)
+    /** 引擎跑不起来的脚本：id 到原因，音源页顶部提示（多半是文件只下了一半）。 */
+    var scriptIssues by mutableStateOf<Map<String, String>>(emptyMap())
+        private set
+    /** 音源脚本运行时只有 QuickJS 一套（WebView 版已下线，见 QuickJsEngine 的说明）。 */
+    private var engine: SourceEngine = QuickJsEngine(context)
     private val known = linkedMapOf<String, Track>()
     /** 收藏歌曲的完整信息（按收藏先后），重启后不用等联网也能认出歌名和封面。 */
     private val likedLibrary = linkedMapOf<String, Track>()
@@ -120,8 +132,8 @@ class AppState(private val context: Context) {
             }
             val src = lastSourceName ?: return
             val srcId = sources.firstOrNull { it.name == src }?.id
+            // 只在这一轮里跳过这家：一首歌放不出来不代表这条音源不可用
             if (srcId != null) failedSources += srcId
-            markFail(srcId)
             showToast("${src} 播放失败，换下一个音源")
             playJob?.cancel()
             playJob = scope.launch { resolveAndPlay(track) }
@@ -157,6 +169,26 @@ class AppState(private val context: Context) {
     fun changeAutoPlayOnOpen(value: Boolean) {
         autoPlayOnOpen = value
         prefs.edit().putBoolean("auto_play_on_open", value).apply()
+    }
+
+    /** 自动缓存下一曲：默认关。开着时当前歌播起来后顺手把下一首下到本地，切歌不用再等解析。 */
+    var autoCacheNext by mutableStateOf(prefs.getBoolean("auto_cache_next", false))
+        private set
+
+    fun chooseAutoCacheNext(value: Boolean) {
+        autoCacheNext = value
+        prefs.edit().putBoolean("auto_cache_next", value).apply()
+        if (value) cacheNextTrack()
+    }
+
+    /** 主题三档：跟随 / 深色 / 浅色。跟随档按系统深浅实时落档。 */
+    var themeChoice by mutableStateOf(AppThemeStore.choice(context))
+
+    fun chooseTheme(value: AppThemeChoice) {
+        themeChoice = value
+        AppThemeStore.setChoice(context, value)
+        // 组件库取色是全局状态，改完立刻生效，不用重建 Activity
+        AppThemeStore.apply(context, value)
     }
 
     /** 全 App 字号倍率（设置里调，存缓存）。 */
@@ -503,14 +535,18 @@ class AppState(private val context: Context) {
     }
 
     fun removeLibrarySource(entryId: String) {
+        val title = library.installed().firstOrNull { it.id == entryId }?.title
+            ?: libraryCatalog?.entries?.firstOrNull { it.id == entryId }?.title
+            ?: entryId
         runCatching { library.uninstall(entryId) }
         libraryInstalled = library.installed().map { it.id }.toSet()
-        // 引擎里的 iframe 已在跑，移除只从清单里消失；下次冷启动才彻底不加载
+        // 引擎里的 iframe 就地摘掉，脚本清单、能力缓存一起清，不用等重启
+        engine.removeScript("lib_$entryId")
         syncSources()
-        showToast("已移除，重启后不再加载")
+        showToast("已移除「$title」")
     }
 
-    private fun sourceEntries(specs: List<LxEngine.ScriptSpec>): List<AudioSource> {
+    private fun sourceEntries(specs: List<ScriptSpec>): List<AudioSource> {
         val disabled = prefs.getStringSet("disabled_sources", emptySet()).orEmpty()
         return specs.map { spec ->
             AudioSource(
@@ -566,29 +602,7 @@ class AppState(private val context: Context) {
             likedIds = likedIds - ghostIds.toSet()
             prefs.edit().putStringSet("liked", likedIds).apply()
         }
-        engine.onCaps = { caps ->
-            engineReady = true
-            // 能力是逐个脚本回上来的：导入的脚本晚于内置脚本加载，
-            // 所以每次都要按 engine.scripts 对齐一遍，不能只 map 已有的那几条。
-            val known = sources.associateBy { it.id }
-            sources = ordered(
-                engine.scripts.map { spec ->
-                    val src = known[spec.id] ?: sourceEntries(listOf(spec)).first()
-                    val cap = caps[spec.id] ?: return@map src
-                    src.copy(
-                        available = cap.sources.isNotEmpty(),
-                        platforms = cap.sources.map { it.uppercase() },
-                        qualities = cap.qualities.map { it.replace("k", "K") },
-                    )
-                }
-            )
-        }
-        engine.start()
-        // 音源库导入过的脚本随引擎一起加载（清单里带 lib_ 前缀，和内置脚本并存）；
-        // sources 是在属性初始化时按（当时为空的）engine.scripts 生成的，这里必须重新对齐一次，
-        // 否则冷启动后音源管理页永远是空列表，导入过的音源要等下次导入才看得见。
-        runCatching { engine.addScripts(library.engineScripts()) }
-        syncSources()
+        startEngine()
         runCatching { attachTuning(player.audioSessionId) }
         // 同一进程里已经有界面实例在驱动播放器：先让它交还控制权并停掉落盘循环。
         // 否则两份状态各自监听同一个播放器、各自写 last_track，通知栏点回来就会显示成另一首。
@@ -654,6 +668,70 @@ class AppState(private val context: Context) {
                 fillCovers(need)
                 saveRecent()
             }
+        }
+    }
+
+    /**
+     * 挂上回调并启动引擎。
+     */
+    private fun startEngine() {
+        engine.onScriptError = { id, msg ->
+            scriptIssues = scriptIssues + (id to msg)
+            repairScript(id)
+        }
+        engine.onCaps = { caps ->
+            engineReady = true
+            // 能上报能力的脚本就是跑起来了：把它的失败提示撤掉
+            if (scriptIssues.isNotEmpty()) scriptIssues = scriptIssues.filterKeys { it !in caps.keys }
+            // 能力是逐个脚本回上来的：导入的脚本晚于内置脚本加载，
+            // 所以每次都要按 engine.scripts 对齐一遍，不能只 map 已有的那几条。
+            val known = sources.associateBy { it.id }
+            sources = ordered(
+                engine.scripts.map { spec ->
+                    val src = known[spec.id] ?: sourceEntries(listOf(spec)).first()
+                    val cap = caps[spec.id] ?: return@map src
+                    src.copy(
+                        available = cap.sources.isNotEmpty(),
+                        platforms = cap.sources.map { it.uppercase() },
+                        qualities = cap.qualities.map { it.replace("k", "K") },
+                    )
+                }
+            )
+        }
+        engine.start()
+        // 音源库导入过的脚本随引擎一起加载（清单里带 lib_ 前缀，和内置脚本并存）；
+        // sources 是在属性初始化时按（当时为空的）engine.scripts 生成的，这里必须重新对齐一次，
+        // 否则冷启动后音源管理页永远是空列表，导入过的音源要等下次导入才看得见。
+        runCatching { engine.addScripts(library.engineScripts()) }
+        syncSources()
+    }
+
+    /** 本次会话已自动重下过的脚本，避免解析失败时反复下载。 */
+    private val repairedScripts = mutableSetOf<String>()
+
+    /**
+     * 引擎跑不起来某份脚本时自动重下一次。
+     *
+     * 监测站经常在传脚本时断流，[SourceLibrary] 现在会按 Content-Length 校验，
+     * 但用户机器上已有的旧文件可能只下了半截：这里补一次重下，成功后立刻换进引擎。
+     */
+    private fun repairScript(engineId: String) {
+        if (!engineId.startsWith("lib_")) return
+        val raw = engineId.removePrefix("lib_")
+        if (!repairedScripts.add(raw)) return
+        val entry = library.catalog()?.entries?.firstOrNull { it.id == raw } ?: return
+        scope.launch {
+            val spec = withContext(Dispatchers.IO) {
+                runCatching {
+                    library.install(entry)
+                    library.engineScripts().firstOrNull { it.id == engineId }
+                }.onFailure {
+                    Log.w("AppState", "repair $raw failed: ${it.message}")
+                }.getOrNull()
+            } ?: return@launch
+            engine.removeScript(engineId)
+            engine.addScripts(listOf(spec))
+            scriptIssues = scriptIssues - engineId
         }
     }
 
@@ -1134,6 +1212,10 @@ class AppState(private val context: Context) {
             if (remote.isEmpty()) {
                 dailyTracks = emptyList()
                 dailyError = "没拿到网易云的每日推荐，稍后再试"
+                if (playDailyOnReady) {
+                    playDailyOnReady = false
+                    showToast(dailyError!!)
+                }
                 return@launch
             }
             dailyError = null
@@ -1148,6 +1230,11 @@ class AppState(private val context: Context) {
                 .putString("daily_tracks", arr.toString())
                 .putBoolean("daily_from_account", true)
                 .apply()
+            // 桌面快捷方式「每日推荐」等着这单结果：到手就开播
+            if (playDailyOnReady) {
+                playDailyOnReady = false
+                playList(remote, "今日推荐")
+            }
         }
     }
 
@@ -1157,6 +1244,60 @@ class AppState(private val context: Context) {
         dailyError = null
         dailyTracks = emptyList()
         ensureDaily()
+    }
+
+    // 桌面快捷方式「每日推荐」：推荐还在路上时先记一笔，到手就开播
+    private var playDailyOnReady = false
+
+    /**
+     * 桌面快捷方式在后台起播时没有界面，提示要改成系统 Toast，
+     * 否则 showToast 只写进没人看的界面状态里。
+     */
+    var headless: Boolean = false
+
+    /**
+     * 桌面长按「每日推荐」：歌单已经在手上就马上播；正在请求就等它回来再播；
+     * 拿不到（没登录、网络失败）就提示一句，不空等。
+     */
+    fun playDaily() {
+        ensureDaily()
+        if (dailyTracks.isNotEmpty()) {
+            playDailyOnReady = false
+            playList(dailyTracks, "今日推荐")
+            return
+        }
+        if (dailyLoading) {
+            playDailyOnReady = true
+            return
+        }
+        playDailyOnReady = false
+        showToast(dailyError ?: "每日推荐还没准备好")
+    }
+
+    /**
+     * 桌面长按「收藏音乐」：本地收藏在就整份开播；
+     * 本地还没有但已登录，就同步一次账号收藏，拉到了再播。
+     */
+    fun playLiked() {
+        val list = likedTracks
+        if (list.isNotEmpty()) {
+            playList(list, "收藏音乐")
+            return
+        }
+        if (syncingLikes) {
+            showToast("正在同步收藏…")
+            return
+        }
+        val sync = syncLikedFromAccount(silent = true)
+        if (sync == null) {
+            showToast(if (SearchApi.cookie.isBlank()) "先登录网易云" else "还没有收藏歌曲")
+            return
+        }
+        scope.launch {
+            sync.join()
+            val after = likedTracks
+            if (after.isNotEmpty()) playList(after, "收藏音乐") else showToast("还没有收藏歌曲")
+        }
     }
 
     fun openCharts() {
@@ -1330,6 +1471,8 @@ class AppState(private val context: Context) {
         }
         scope.launch { loadLikeCount(track) }
         addRecent(track)
+        // 自动缓存下一曲：先让当前这首解析、起播，再预下下一首，别抢占解析和带宽
+        if (autoCacheNext) scope.launch { delay(3_000); cacheNextTrack() }
     }
 
     private suspend fun loadLikeCount(track: Track) {
@@ -1398,17 +1541,15 @@ class AppState(private val context: Context) {
     private suspend fun resolveAndPlay(track: Track) {
         resolving = true
         try {
-            // 喜欢的歌只要本地有整首文件就直接播，不碰音源，秒开且不怕源站挂掉。
-            if (track.id in likedIds) {
-                val file = withContext(Dispatchers.IO) {
-                    if (offline.exists(track.id)) offline.fileFor(track.id) else null
-                }
-                if (file != null && currentTrack?.id == track.id) {
-                    lastSourceName = null
-                    lastQuality = "缓存"
-                    playLocal(file, track)
-                    return
-                }
+            // 本地有整首文件就直接播（收藏下载或自动缓存的下一首），不碰音源，秒开且不怕源站挂掉。
+            val file = withContext(Dispatchers.IO) {
+                if (offline.exists(track.id)) offline.fileFor(track.id) else null
+            }
+            if (file != null && currentTrack?.id == track.id) {
+                lastSourceName = null
+                lastQuality = "缓存"
+                playLocal(file, track)
+                return
             }
             playingLocalId = null
             val candidates = sources.filter { it.enabled && it.failCount < 3 && it.id !in failedSources }
@@ -1417,33 +1558,86 @@ class AppState(private val context: Context) {
                 playing = false
                 return
             }
+            // 冷启动（桌面快捷方式直接起播）时音源脚本还在 WebView 里排队注入，
+            // 这时解析只会拿到“脚本未就绪”，几毫秒就把所有音源判死。先等脚本就位；
+            // 这段等待不算进每家的 2 秒预算，否则等于把启动耗时记在音源头上。
+            var warmupTimedOut = false
+            if (engine.loadingCount > 0) {
+                warmupTimedOut = withTimeoutOrNull(ENGINE_WARMUP_MS) {
+                    while (engine.loadingCount > 0 && currentTrack?.id == track.id) delay(100)
+                    true
+                } == null
+            }
+            Log.d(
+                "AppState",
+                "resolve ${track.id} cache=${file != null} loading=${engine.loadingCount} " +
+                    "warmupTimeout=$warmupTimedOut candidates=${candidates.size}",
+            )
             for (src in candidates) {
                 if (currentTrack?.id != track.id) return
+                // 每家音源一共只给 2 秒：解析慢、连不上、缓冲卡住都算“没加载出来”，
+                // 立刻换下一家，不在一条烂源上干等（用户 2026-11-23 定）。
+                val deadline = SystemClock.elapsedRealtime() + ATTEMPT_BUDGET_MS
                 for (quality in qualityChain(src.id)) {
                     if (currentTrack?.id != track.id) return
-                    val url = engine.resolve(
-                        scriptId = src.id,
-                        platform = track.platform,
-                        songId = track.songId.ifBlank { track.id.substringAfter(":") },
-                        info = musicInfo(track),
-                        quality = quality,
+                    val left = deadline - SystemClock.elapsedRealtime()
+                    if (left <= 0L) break
+                    val url = withTimeoutOrNull(left) {
+                        engine.resolve(
+                            scriptId = src.id,
+                            platform = track.platform,
+                            songId = track.songId.ifBlank { track.id.substringAfter(":") },
+                            info = musicInfo(track),
+                            quality = quality,
+                        )
+                    }
+                    if (url == null) continue
+                    lastSourceName = src.name
+                    lastQuality = quality
+                    playUrl(url, track)
+                    // 暂停状态不用等出声，解析到地址就算成功
+                    val started = !playIntent || awaitPlaybackStart(
+                        track,
+                        (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L),
                     )
-                    if (url != null) {
-                        lastSourceName = src.name
-                        lastQuality = quality
-                        playUrl(url, track)
+                    if (started) {
                         // 收藏的歌顺手把整首拉到本地，这是唯一会写缓存的地方。
                         scope.launch { ensureOffline(track, url) }
                         return
                     }
+                    // 2 秒内没出声：停掉这条卡住的流，换下一家。
+                    // 不把音源记成失败——同一首歌不同音源有差异，换一家能放不代表这条源坏了。
+                    resolvedUrls.remove(track.id)
+                    player.stop()
+                    break
                 }
-                markFail(src.id)
             }
-            showToast("所有音源解析失败")
+            showToast(if (warmupTimedOut) "音源还在加载，等几秒再试" else "所有音源都没加载出来")
             playing = false
         } finally {
             resolving = false
         }
+    }
+
+    /**
+     * 等这首歌真正出声（流已经起来），最多等 timeoutMs。
+     * 只认“正在放 + 当前条目就是这首歌”，避免把上一首的出声当成这一首加载成功。
+     */
+    private suspend fun awaitPlaybackStart(track: Track, timeoutMs: Long): Boolean {
+        // 暂停状态解析到地址就算成功，不必等出声
+        if (!playIntent) return true
+        if (timeoutMs <= 0L) return false
+        return withTimeoutOrNull(timeoutMs) {
+            while (currentTrack?.id == track.id) {
+                if (!playIntent) return@withTimeoutOrNull true
+                if (player.isPlaying && player.currentMediaItem?.mediaId == track.id) {
+                    return@withTimeoutOrNull true
+                }
+                if (player.playerError != null) return@withTimeoutOrNull false
+                delay(80)
+            }
+            false
+        } ?: false
     }
 
     /** 音频会话一变就换挂一个均衡器；预设只是改各频段增益，切歌不重建。 */
@@ -1538,6 +1732,11 @@ class AppState(private val context: Context) {
      */
     private fun ensureOffline(track: Track, knownUrl: String? = null) {
         if (track.id !in likedIds) return
+        ensureCached(track, knownUrl)
+    }
+
+    /** 真正落盘的那层：不挑收藏，自动缓存下一曲也走这里。 */
+    private fun ensureCached(track: Track, knownUrl: String? = null) {
         if (downloadJobs[track.id]?.isActive == true) return
         if (offline.exists(track.id)) return
         downloadJobs[track.id] = scope.launch {
@@ -1551,6 +1750,23 @@ class AppState(private val context: Context) {
                 downloadJobs.remove(track.id)
             }
         }
+    }
+
+    /**
+     * 自动缓存下一曲：按当前播放顺序取下一首预下到本地。
+     * 单曲循环没有"下一曲"，跳过；列表只有一首也跳过。
+     */
+    private fun cacheNextTrack() {
+        if (!autoCacheNext) return
+        if (playMode == PlayMode.SINGLE) return
+        val current = currentTrack ?: return
+        val order = playOrder.ifEmpty { queue.ifEmpty { tracks } }
+        if (order.size < 2) return
+        val idx = order.indexOfFirst { it.id == current.id }
+        val next = order[if (idx < 0) 0 else (idx + 1) % order.size]
+        if (next.id == current.id) return
+        known[next.id] = next
+        ensureCached(next)
     }
 
     /** 只有拿地址用，不碰播放器。 */
@@ -2348,16 +2564,17 @@ class AppState(private val context: Context) {
     }
 
     fun showToast(message: String) {
+        if (headless) {
+            runCatching {
+                Toast.makeText(context.applicationContext, message, Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
         toast = message
         scope.launch {
             delay(2_600)
             if (toast == message) toast = null
         }
-    }
-
-    private fun markFail(id: String?) {
-        if (id == null) return
-        sources = sources.map { if (it.id == id) it.copy(failCount = it.failCount + 1, available = it.failCount + 1 < 3 && it.available) else it }
     }
 
     private fun updateKnown(track: Track) {
@@ -2489,8 +2706,15 @@ class AppState(private val context: Context) {
     companion object {
         /** 进程内当前驱动播放器的界面实例；新的接管时让旧的停手。 */
         private var activeState: WeakReference<AppState>? = null
+
+        /** 桌面快捷方式用：还活着的那份界面状态，有就直接指挥它播，别另起一份。 */
+        fun activeOrNull(): AppState? = activeState?.get()
         /** 推荐算法版本，改了算法就 +1，强制当天重算。 */
         private const val DAILY_VERSION = 5
+        /** 每家音源从开始解析到必须出声的预算；超时直接换下一家（用户 2026-11-23 定 2 秒）。 */
+        private const val ATTEMPT_BUDGET_MS = 2_000L
+        /** 冷启动时最多等音源脚本注入多久（这段时间不算进解析预算）。 */
+        private const val ENGINE_WARMUP_MS = 10_000L
 
         val EMPTY = Track(
             id = "empty",

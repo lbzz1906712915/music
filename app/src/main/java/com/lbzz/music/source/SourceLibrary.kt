@@ -10,7 +10,7 @@ import java.net.URL
 
 /**
  * 音源库：把 anhe-player 音源监测站的清单（assets/lx/catalog.json）落成 App 内的可浏览目录，
- * 用户点「导入」时才把 .js 拉到 filesDir/lx_sources/，导入后由 [LxEngine] 起一个 iframe 跑起来。
+ * 用户点「导入」时才把 .js 拉到 filesDir/lx_sources/，导入后交给 [QuickJsEngine] 跑。
  *
  * 清单只描述「谁、什么版本、在哪些平台能拉到流」，脚本本体不内嵌——体积大且随时更新。
  * 刷新只覆盖检测结果（status / platforms / checkedAt），脚本地址沿用随包快照，
@@ -251,10 +251,10 @@ class SourceLibrary(private val context: Context) {
     }
 
     /** 库里的脚本交给引擎时的清单：id 带 lib_ 前缀，和内置脚本隔开，避免撞名。 */
-    fun engineScripts(): List<LxEngine.ScriptSpec> = installed().mapNotNull { item ->
+    fun engineScripts(): List<ScriptSpec> = installed().mapNotNull { item ->
         val file = scriptFile(item.id)
         if (!file.exists()) return@mapNotNull null
-        LxEngine.ScriptSpec(
+        ScriptSpec(
             id = "lib_${item.id}",
             name = item.title,
             version = item.version,
@@ -280,7 +280,23 @@ class SourceLibrary(private val context: Context) {
         }
     }
 
+    /**
+     * 拉一个 URL，按 Content-Length 校验完整性。
+     *
+     * 监测站是慢速加速节点，经常发到一半就断（墨澜 731010 字节只给了 730800），
+     * 存下来的就是半个脚本，引擎只会报一句“expecting ';'”。短了就整份重来，最多 3 次。
+     */
     private fun httpGet(url: String, timeout: Int = 20_000): String? {
+        repeat(3) { attempt ->
+            val body = httpGetOnce(url, timeout)
+            if (body != null) return body
+            if (attempt < 2) Thread.sleep(400L * (attempt + 1))
+            Log.w("SourceLibrary", "http retry=${attempt + 1} $url")
+        }
+        return null
+    }
+
+    private fun httpGetOnce(url: String, timeout: Int): String? {
         var conn: HttpURLConnection? = null
         return try {
             conn = (URL(url).openConnection() as HttpURLConnection).apply {
@@ -292,7 +308,13 @@ class SourceLibrary(private val context: Context) {
                 setRequestProperty("Accept", "*/*")
             }
             if (conn.responseCode !in 200..299) return null
-            conn.inputStream.use { it.readBytes().toString(Charsets.UTF_8) }
+            val expected = conn.contentLengthLong
+            val bytes = conn.inputStream.use { it.readBytes() }
+            if (expected > 0 && bytes.size.toLong() < expected) {
+                Log.w("SourceLibrary", "short body ${bytes.size}/$expected $url")
+                return null
+            }
+            bytes.toString(Charsets.UTF_8)
         } catch (e: Exception) {
             Log.w("SourceLibrary", "http ${e.javaClass.simpleName} ${e.message} $url")
             null

@@ -28,29 +28,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import com.lbzz.guard.components.FathomGlass
 import com.lbzz.guard.components.FathomGlassMist
 import com.lbzz.guard.components.FathomGlassSurface
 import com.lbzz.guard.components.FathomRadius
-import com.lbzz.music.data.AppState
-
-/**
- * 抽屉内容容器。
- *
- * 面板本身已经是玻璃（[FathomGlassSurface]，系统原生 backdrop 在糊），
- * 所以这里**不再压任何暗纱**：再铺一层黑就等于把刚糊好的玻璃盖回去，
- * 表现就是"抽屉看着像普通半透明容器、根本没有模糊"。
- * 白字靠面板自己的雾（黑雾/白雾）与边光站住，不靠内容层补底。
- */
-@Composable
-fun GlassBackdrop(
-    state: AppState,
-    modifier: Modifier = Modifier,
-    content: @Composable BoxScope.() -> Unit,
-) {
-    Box(modifier) {
-        content()
-    }
-}
+import com.lbzz.guard.components.FathomThemeMode
+import com.lbzz.guard.components.FathomThemeState
 
 /**
  * 统一的底部抽屉：整屏压暗 + 从下往上滑出的玻璃面板。
@@ -73,8 +56,9 @@ fun GlassBottomSheet(
             Box(
                 Modifier
                     .fillMaxSize()
-                    // 压暗比之前更淡：底下内容要能看见，玻璃才有得采
-                    .background(Color(0xFF000000).copy(alpha = 0.28f))
+                    // 压暗层：只做"缩一层"的暗示，不能把底下画面压死——玻璃要采得到颜色，
+                    // 压到 0.28 时透过抽屉看出去是一片暗，观感就是"黑板、不是玻璃"
+                    .background(Color(0xFF000000).copy(alpha = 0.12f))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
@@ -114,12 +98,23 @@ fun GlassBottomSheet(
                             }
                         },
                     // 抽屉的玻璃要比卡片"厚"：模糊 40dp，底下的歌名/封面糊成一片色块。
-                    // 雾显式点名白雾：聆的抽屉底下是播放页底部的近黑渐隐，深色档默认的黑雾
-                    // 压在纯黑上还是纯黑，面板看起来就跟没做玻璃一样。白雾淡淡的才看得见磨砂。
+                    // 大面板必须点名白雾，不能跟主题自动：聆的深色档是透明档（页面底是近黑的
+                    // 封面光晕），Auto 的黑雾压在纯黑上跟没做玻璃一样，整块面板成了黑板
+                    // ——2026-11-23 用户报「所有抽屉透明效果都没了」就是这个。
                     shape = RoundedCornerShape(topStart = FathomRadius.sheet, topEnd = FathomRadius.sheet),
                     blurRadius = 40.dp,
                     mist = FathomGlassMist.White,
-                    mistAlpha = 0.14f,
+                    // 深色/透明档用组件库的大面板浓度（0.10）：只提一层薄磨砂，底下画面照样透。
+                    // 浅色档要多盖一点，深色字压在封面的深色画面上才站得住；但仍留一半以上透光，
+                    // 不要盖成实心白板。
+                    mistAlpha = if (FathomThemeState.mode == FathomThemeMode.Light) {
+                        FathomGlass.defaultMistAlpha(FathomGlassMist.White)
+                    } else {
+                        FathomGlass.drawerMistAlpha
+                    },
+                    // 玻璃背板：面板里的卡片、幽灵按钮自动切玻璃，雾沿用面板这一档白雾
+                    // （组件库 LocalFathomGlassPanel / LocalFathomGlassMist）。
+                    panel = true,
                 ) {
                     content()
                 }

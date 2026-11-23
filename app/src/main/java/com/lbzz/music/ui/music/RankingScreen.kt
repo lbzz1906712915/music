@@ -1,5 +1,7 @@
 package com.lbzz.music.ui.music
 
+import com.lbzz.guard.components.FathomColors
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,14 +31,13 @@ import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.CoverArt
 import com.lbzz.music.ui.common.CoverImage
-import com.lbzz.music.ui.common.GlassBackdrop
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.theme.AppColor
 
 /** 榜单详情：网易云官方榜单整张拉下来，点哪首播哪首。 */
 @Composable
 fun RankingScreen(state: AppState, onClose: () -> Unit) {
-    GlassBackdrop(state = state) {
+    Box {
     Column(
         Modifier
             .fillMaxSize()
@@ -50,9 +51,9 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
         ) {
             Text(
                 state.rankTitle.ifBlank { "排行榜" },
-                fontSize = 18.sp,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = FathomColors.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -60,8 +61,8 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
                 Spacer(Modifier.width(8.dp))
                 Text(
                     "${state.rankTracks.size} 首",
-                    fontSize = 10.sp,
-                    color = Color.White.copy(alpha = 0.42f)
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FathomColors.White.copy(alpha = 0.42f)
                 )
             }
             Spacer(Modifier.weight(1f))
@@ -69,11 +70,11 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
 
         if (state.rankLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("正在拉取榜单…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.4f))
+                Text("正在拉取榜单…", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
             }
         } else if (state.rankTracks.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("榜单为空，检查网络后重进", fontSize = 13.sp, color = Color.White.copy(alpha = 0.4f))
+                Text("榜单为空，检查网络后重进", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
             }
         } else {
             LazyColumn(Modifier.fillMaxSize()) {
@@ -88,8 +89,8 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
                     ) {
                         Text(
                             "${index + 1}",
-                            fontSize = 12.sp,
-                            color = if (index < 3) AppColor.Accent else Color.White.copy(alpha = 0.4f),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (index < 3) AppColor.Accent else FathomColors.White.copy(alpha = 0.4f),
                             modifier = Modifier.width(24.dp)
                         )
                         CoverArt(track, 40.dp, 6.dp)
@@ -97,16 +98,16 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
                         Column(Modifier.weight(1f)) {
                             Text(
                                 track.title,
-                                fontSize = 14.sp,
+                                style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Medium,
-                                color = if (state.currentTrack?.id == track.id) AppColor.Accent else Color.White,
+                                color = if (state.currentTrack?.id == track.id) AppColor.Accent else FathomColors.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 track.artist,
-                                fontSize = 11.sp,
-                                color = Color.White.copy(alpha = 0.62f),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = FathomColors.White.copy(alpha = 0.62f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

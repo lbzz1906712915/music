@@ -30,7 +30,20 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- 桌面长按菜单：每日推荐（静态快捷方式） -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- 桌面快捷方式：每日推荐 / 收藏音乐。
+             透明、独立任务、不进最近任务：起播完就结束，用户看不到界面被拉起来。 -->
+        <activity
+            android:name=".ShortcutPlayActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:taskAffinity="com.lbzz.music.shortcut"
+            android:theme="@style/Theme.Music.Shortcut" />
 
         <service
             android:name=".playback.PlaybackService"

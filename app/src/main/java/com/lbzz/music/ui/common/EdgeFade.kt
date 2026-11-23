@@ -12,13 +12,22 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 
 /**
- * 滚动列表的边缘渐隐（组件库能力）。
+ * 滚动列表的边缘渐隐。
  *
- * 设计理念：只有当那一侧确实还有被截断的内容（还能继续滚）时，边缘才轻微糊一下，
- * 用来提示"上面/下面还有东西"；一旦滚到顶或滚到底，那一侧已经没有内容了，
- * 就不要再糊，否则会把真正的第一条/最后一条切掉——能看见的内容必须清晰。
+ * 判据跟组件库 `Modifier.fathomOverflowFade` 同一口径：量首/末一项真的越出视口多少
+ * （留 1dp 余量），不用 `canScrollForward/canScrollBackward`——它们把内容内边距和动画
+ * 余量也算成「还有」，滚到头那一侧还会一直糊着（设计规范「正文溢出与边缘渐隐」）。
+ *
+ * 这里用 DstIn 把内容淡成透明，而不是盖一层容器底色：音乐页背景是封面光晕，
+ * 没有单一底色可填，盖实色会在画面上留一条色带。
+ *
+ * 注意：列表里的玻璃卡片要关掉原生 backdrop 模糊（`blurBackground = false`）。
+ * 那种模糊由合成器直接取真实背景，不是普通画布内容；它会跑出列表裁切和这里的渐隐图层，
+ * 滚动时溢到列表上边界之外。
  *
  * 用法：
  * ```
@@ -42,8 +51,21 @@ fun Modifier.scrollingEdgeFade(
 ): Modifier = composed {
     if (!enabled) return@composed this
 
-    val canScrollUp by remember(state) { derivedStateOf { state.canScrollBackward } }
-    val canScrollDown by remember(state) { derivedStateOf { state.canScrollForward } }
+    val slackPx = with(LocalDensity.current) { 1.dp.roundToPx() }
+    val canScrollUp by remember(state, slackPx) {
+        derivedStateOf {
+            val info = state.layoutInfo
+            val first = info.visibleItemsInfo.firstOrNull() ?: return@derivedStateOf false
+            first.offset < info.viewportStartOffset - slackPx
+        }
+    }
+    val canScrollDown by remember(state, slackPx) {
+        derivedStateOf {
+            val info = state.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull() ?: return@derivedStateOf false
+            last.offset + last.size > info.viewportEndOffset + slackPx
+        }
+    }
 
     val stops: Array<Pair<Float, Color>>? = when {
         canScrollUp && canScrollDown -> arrayOf(

@@ -1,5 +1,7 @@
 package com.lbzz.music.ui.music
 
+import com.lbzz.guard.components.FathomColors
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -32,14 +34,13 @@ import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.common.CoverImage
-import com.lbzz.music.ui.common.GlassBackdrop
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.theme.AppColor
 
 /** 专辑详情页：封面信息 + 整张曲目，点任意一首就从这张专辑开始播。 */
 @Composable
 fun AlbumScreen(state: AppState, onClose: () -> Unit) {
-    GlassBackdrop(state = state) {
+    Box {
     val detail = state.albumDetail
     Column(
         Modifier
@@ -55,9 +56,9 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
         ) {
             Text(
                 "专辑",
-                fontSize = 17.sp,
+                style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = FathomColors.White
             )
         }
 
@@ -72,25 +73,25 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
             Column(Modifier.weight(1f)) {
                 Text(
                     detail?.name ?: "加载中…",
-                    fontSize = 17.sp,
+                    style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = FathomColors.White,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
                     detail?.artist.orEmpty(),
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.62f),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = FathomColors.White.copy(alpha = 0.62f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (detail != null) {
                     Text(
                         "${detail.tracks.size} 首",
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.4f)
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FathomColors.White.copy(alpha = 0.4f)
                     )
                 }
             }
@@ -98,7 +99,7 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
 
         if (state.albumLoading) {
             Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                Text("专辑加载中…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.4f))
+                Text("专辑加载中…", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
             }
             return@Column
         }
@@ -107,7 +108,7 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
         val albumName = detail?.name.orEmpty().ifBlank { "专辑" }
         if (tracks.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                Text("这张专辑没有可播放的曲目", fontSize = 13.sp, color = Color.White.copy(alpha = 0.4f))
+                Text("这张专辑没有可播放的曲目", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
             }
             return@Column
         }
@@ -124,22 +125,22 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
                 ) {
                     Text(
                         "${index + 1}",
-                        fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.4f),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FathomColors.White.copy(alpha = 0.4f),
                         modifier = Modifier.width(26.dp)
                     )
                     Column(Modifier.weight(1f)) {
                         Text(
                             track.title,
-                            fontSize = 14.sp,
-                            color = if (active) AppColor.Accent else Color.White,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (active) AppColor.Accent else FathomColors.White,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             track.artist,
-                            fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.62f),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = FathomColors.White.copy(alpha = 0.62f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

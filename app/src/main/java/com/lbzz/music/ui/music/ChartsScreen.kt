@@ -1,5 +1,8 @@
 package com.lbzz.music.ui.music
 
+import com.lbzz.guard.components.FathomColors
+import com.lbzz.guard.components.FathomGlassSurface
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.width
@@ -7,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,7 +37,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.R
 import com.lbzz.music.data.AppState
-import com.lbzz.music.ui.common.GlassBackdrop
 import com.lbzz.music.ui.theme.AppColor
 
 /**
@@ -42,7 +45,7 @@ import com.lbzz.music.ui.theme.AppColor
  */
 @Composable
 fun ChartsScreen(state: AppState, onClose: () -> Unit) {
-    GlassBackdrop(state = state) {
+    Box {
         Column(
             Modifier
                 .fillMaxSize()
@@ -55,11 +58,11 @@ fun ChartsScreen(state: AppState, onClose: () -> Unit) {
                     .padding(start = 16.dp, end = 16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("榜单", fontSize = 17.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                Text("榜单", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FathomColors.White)
             }
             if (state.rankings.isEmpty()) {
                 Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    Text("榜单加载中…", fontSize = 13.sp, color = Color.White.copy(alpha = 0.4f))
+                    Text("榜单加载中…", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
                 }
                 return@Column
             }
@@ -77,6 +80,8 @@ fun ChartsScreen(state: AppState, onClose: () -> Unit) {
                             name = item.name,
                             note = item.note,
                             flag = item.flag,
+                            // 这一页整页已经是抽屉玻璃，行再叠玻璃会发灰
+                            glass = false,
                             onClick = { state.openRanking(item) }
                         )
                     }
@@ -97,9 +102,9 @@ internal fun groupRankings(ranks: List<com.lbzz.music.data.RankItem>): List<Pair
 internal fun ChartSection(title: String) {
     Text(
         title,
-        fontSize = 15.sp,
+        style = MaterialTheme.typography.bodyLarge,
         fontWeight = FontWeight.Bold,
-        color = Color.White,
+        color = FathomColors.White,
         modifier = Modifier.padding(top = 10.dp, bottom = 2.dp)
     )
 }
@@ -155,56 +160,90 @@ private fun flagByName(name: String): String = when {
 internal fun rankFlagCode(id: String, name: String, flag: String = ""): String =
     flag.ifBlank { flagByRankId(id) }.ifBlank { flagByName(name) }
 
-/** 官方榜：整行一条；国际榜用国旗当标记，网易榜用竖色条。 */
+/** 官方榜：整行一条；国际榜用国旗当标记，网易榜用竖色条。
+ *
+ * [glass] 默认走组件库玻璃：发现页的榜单压在封面光晕上，靠雾面和断光边"贴在画面上"。
+ * 这些行排在滚动列表里，原生 backdrop 模糊不进列表——列表的裁切/渐隐图层管不住它，
+ * 上滑时糊底会溢出到搜索框上面，所以列表内一律关 blur。
+ * 榜单页里这些行本身已经画在抽屉的玻璃面板上，再套一层玻璃会叠雾发暗，那页传 false 用薄底。
+ */
 @Composable
-internal fun OfficialRankRow(id: String = "", name: String, note: String, flag: String = "", onClick: () -> Unit) {
+internal fun OfficialRankRow(
+    id: String = "",
+    name: String,
+    note: String,
+    flag: String = "",
+    glass: Boolean = true,
+    onClick: () -> Unit,
+) {
     val code = rankFlagCode(id, name, flag)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color.White.copy(alpha = 0.07f))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (code.isNotBlank()) {
-            Box(
-                Modifier
-                    .width(28.dp)
-                    .height(17.dp)
-                    .clip(RoundedCornerShape(2.dp))
-            ) {
-                Image(
-                    painter = painterResource(flagDrawable(code)),
-                    contentDescription = "$name 国旗",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize()
+    val row: @Composable BoxScope.() -> Unit = {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            if (code.isNotBlank()) {
+                Box(
+                    Modifier
+                        .width(28.dp)
+                        .height(17.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                ) {
+                    Image(
+                        painter = painterResource(flagDrawable(code)),
+                        contentDescription = "$name 国旗",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+            } else {
+                Box(
+                    Modifier
+                        .width(4.dp)
+                        .height(24.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(AppColor.Accent)
                 )
+                Spacer(Modifier.width(10.dp))
             }
-            Spacer(Modifier.width(8.dp))
-        } else {
-            Box(
-                Modifier
-                    .width(4.dp)
-                    .height(24.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(AppColor.Accent)
-            )
-            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = FathomColors.White, maxLines = 1)
+                if (note.isNotBlank()) {
+                    Text(
+                        note,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FathomColors.White.copy(alpha = 0.42f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
         }
-        Column(Modifier.weight(1f)) {
-            Text(name, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = Color.White, maxLines = 1)
-            if (note.isNotBlank()) {
-                Text(
-                    note,
-                    fontSize = 10.sp,
-                    color = Color.White.copy(alpha = 0.42f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+    }
+    if (glass) {
+        FathomGlassSurface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clickable(onClick = onClick),
+            shape = RoundedCornerShape(12.dp),
+            blurBackground = false,
+            fallback = FathomColors.White.copy(alpha = 0.07f),
+            content = row,
+        )
+    } else {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(56.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(FathomColors.White.copy(alpha = 0.07f))
+                .clickable(onClick = onClick)
+        ) {
+            row()
         }
     }
 }

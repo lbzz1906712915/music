@@ -57,6 +57,7 @@ import com.lbzz.music.data.AppState
 import com.lbzz.music.data.AudioSource
 import com.lbzz.music.source.SourceLibrary
 import com.lbzz.music.ui.common.pressClick
+import com.lbzz.music.ui.theme.AppColor
 import kotlinx.coroutines.launch
 
 /**
@@ -118,6 +119,30 @@ fun SourceLibraryPage(state: AppState) {
             )
         }
 
+        // 引擎跑不起来的脚本（多半是下载只拿到半个文件，解析就报语法错）。
+        // 不静默：用户能自己卸载重装解决。
+        if (state.scriptIssues.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(bottom = FathomSpace.sm)) {
+                state.scriptIssues.entries.take(3).forEach { (id, msg) ->
+                    val raw = id.removePrefix("lib_")
+                    val name = entries.firstOrNull { it.id == raw }?.title
+                        ?: state.sources.firstOrNull { it.id == id }?.name
+                        ?: raw
+                    Text(
+                        "$name 跑不起来：$msg",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = AppColor.Warn,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+                Text(
+                    "卸载后重新安装这个音源即可（上次下载只拿到半个脚本）",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FathomColors.Muted
+                )
+            }
+        }
+
         if (entries.isEmpty() && state.sources.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 EmptyHint(if (catalog == null) "清单还没载入" else "没有音源")
@@ -142,7 +167,9 @@ fun SourceLibraryPage(state: AppState) {
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(top = FathomSpace.sm, bottom = FathomSpace.xxl),
                 horizontalArrangement = Arrangement.spacedBy(FathomSpace.md),
-                verticalArrangement = Arrangement.spacedBy(FathomSpace.md)
+                // 折叠栏和它展开的卡片、卡片与卡片都是同一组的上下相邻元素，
+                // 统一取组内间距，避免折叠栏和第一条贴在一起
+                verticalArrangement = Arrangement.spacedBy(FathomSpace.groupGap)
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "installed") {
                     InstalledFold(
@@ -288,16 +315,18 @@ private fun InstalledFold(
             if (installed.isEmpty()) {
                 EmptyHint(
                     "还没有导入音源",
-                    Modifier.padding(top = FathomSpace.sm, bottom = FathomSpace.sm)
+                    Modifier.padding(top = FathomSpace.groupGap, bottom = FathomSpace.sm)
                 )
             } else {
+                // 折叠栏和它展开的列表是一组的上下两截：顶部留组内间距，
+                // 不收在标题卡里，避免列表第一条贴着卡的下边框
                 FathomReorderGrid(
                     slots = installed.map { FathomGridSlot(it.id) },
                     editing = editing,
                     onEditingChange = onEditingChange,
                     onSlotsChange = { slots -> state.reorderSources(slots.map { it.id }) },
                     columns = 1,
-                    modifier = Modifier.padding(bottom = FathomSpace.md),
+                    modifier = Modifier.padding(top = FathomSpace.groupGap, bottom = FathomSpace.md),
                 ) { id ->
                     val source = state.sources.firstOrNull { it.id == id }
                     if (source != null) {

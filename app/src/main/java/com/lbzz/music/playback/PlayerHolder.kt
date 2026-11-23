@@ -5,6 +5,7 @@ import android.content.Intent
 import androidx.core.content.ContextCompat
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 
 /**
@@ -48,16 +49,25 @@ object PlayerHolder {
 
     fun ensure(context: Context): ExoPlayer {
         instance?.let { return it }
-        val player = ExoPlayer.Builder(context.applicationContext).build().apply {
-            setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                true
-            )
-            setHandleAudioBecomingNoisy(true)
-        }
+        // 起播门槛调低：默认要攒 2.5 秒缓冲才出声，等它攒够，App 这边 2 秒换源的判据早就触发了。
+        // 0.8 秒就开声，之后边放边缓；卡住重新缓冲时攒 2 秒再续，不掉音质也不干等。
+        val loadControl = DefaultLoadControl.Builder()
+            // 最小/最大缓冲沿用 ExoPlayer 默认的 50 秒，只改“攒多少才开始出声”这两个门槛
+            .setBufferDurationsMs(50_000, 50_000, 800, 2_000)
+            .build()
+        val player = ExoPlayer.Builder(context.applicationContext)
+            .setLoadControl(loadControl)
+            .build()
+            .apply {
+                setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(C.USAGE_MEDIA)
+                        .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+                        .build(),
+                    true
+                )
+                setHandleAudioBecomingNoisy(true)
+            }
         instance = player
         return player
     }

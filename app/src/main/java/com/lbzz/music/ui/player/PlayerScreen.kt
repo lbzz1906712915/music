@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -69,7 +70,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -351,7 +351,7 @@ private fun TabletCoverComments(state: AppState, running: Boolean) {
                             },
                             fontSize = 18.sp,
                             lineHeight = 31.sp,
-                            color = Color.White.copy(alpha = 0.94f),
+                            color = FathomColors.White.copy(alpha = 0.94f),
                             maxLines = 7,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -359,7 +359,7 @@ private fun TabletCoverComments(state: AppState, running: Boolean) {
                         Text(
                             "来自${item.nickname}的评论",
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.55f)
+                            color = FathomColors.White.copy(alpha = 0.55f)
                         )
                     }
                 }
@@ -367,7 +367,7 @@ private fun TabletCoverComments(state: AppState, running: Boolean) {
                 Text(
                     "还没有评论",
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.45f)
+                    color = FathomColors.White.copy(alpha = 0.45f)
                 )
             }
         }
@@ -407,7 +407,7 @@ private fun PlayerControls(
                                 fontSize = 18.sp,
                                 lineHeight = 24.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = FathomColors.White,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -423,14 +423,14 @@ private fun PlayerControls(
                                             Text(
                                                 " / ",
                                                 fontSize = 12.sp,
-                                                color = Color.White.copy(alpha = 0.45f)
+                                                color = FathomColors.White.copy(alpha = 0.45f)
                                             )
                                         }
                                         Text(
                                             name,
                                             fontSize = 12.sp,
                                             lineHeight = 17.sp,
-                                            color = Color.White.copy(alpha = 0.7f),
+                                            color = FathomColors.White.copy(alpha = 0.7f),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.clickable { onOpenArtist(name) }
@@ -459,7 +459,7 @@ private fun PlayerControls(
                         }
                     }
                     val heartTint by animateColorAsState(
-                        if (liked) AppColor.Accent else Color.White.copy(alpha = 0.85f),
+                        if (liked) AppColor.Accent else FathomColors.White.copy(alpha = 0.85f),
                         tween(200),
                         label = "heartTint"
                     )
@@ -474,7 +474,7 @@ private fun PlayerControls(
                         Text(
                             if (state.songLikeCount > 0) formatCount(state.songLikeCount) else " ",
                             fontSize = 9.sp,
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = FathomColors.White.copy(alpha = 0.7f),
                             maxLines = 1
                         )
                         Icon(
@@ -489,7 +489,18 @@ private fun PlayerControls(
                             tint = heartTint
                         )
                     }
-                    // 评论：数字也在图标上方
+                    // 评论：数字挪到图标右上角（网易云 / QQ 播放页的排法），
+                    // 图标右上角本来就是断开的（写在 ic_comment 路径里），数字正好落在断口上，
+                    // 只压断口那半个字，其余往图标外面溢，不往气泡里面挤。
+                    val commentCount =
+                        if (state.commentBadge > 0) formatCount(state.commentBadge) else ""
+                    // 和收藏那颗 22dp 的爱心同尺寸：一样大，只是右上角开了口
+                    val commentIconEdge = 22.dp
+                    // 数字左缘落点：图标断口的位置，长数字往右长
+                    val commentBadgeStart = 11.9.dp
+                    // 数字没回来之前也要把这块宽度占住（含「999+」），否则数字一到整列变宽，
+                    // Row 右对齐会把图标往回挤一下——预留固定宽度，图标就不会跳
+                    val commentBadgeSlot = 17.5.dp
                     Column(
                         Modifier
                             .clip(RoundedCornerShape(10.dp))
@@ -497,18 +508,43 @@ private fun PlayerControls(
                             .padding(horizontal = 8.dp, vertical = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        // 和收藏上方那行数字同字号同排版：两行一样高，两个图标才停在同一水平线
                         Text(
-                            if (state.commentBadge > 0) formatCount(state.commentBadge) else " ",
+                            " ",
                             fontSize = 9.sp,
-                            color = Color.White.copy(alpha = 0.7f),
+                            color = FathomColors.White.copy(alpha = 0.7f),
                             maxLines = 1
                         )
-                        Icon(
-                            painter = painterResource(R.drawable.ic_comment),
-                            contentDescription = "评论",
-                            modifier = Modifier.size(23.dp),
-                            tint = Color.White.copy(alpha = 0.85f)
-                        )
+                        // 宽度固定 = 图标 + 数字槽：数字来不来都是这个宽，图标位置不随数字变化
+                        Box(
+                            Modifier
+                                .width(commentBadgeStart + commentBadgeSlot)
+                                .height(commentIconEdge)
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_comment),
+                                contentDescription = "评论",
+                                modifier = Modifier.size(commentIconEdge),
+                                tint = FathomColors.White.copy(alpha = 0.85f)
+                            )
+                            if (commentCount.isNotEmpty()) {
+                                Text(
+                                    commentCount,
+                                    fontSize = 7.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = FathomColors.White.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    // 比收藏那颗数字小一号、加粗：当角标用，不跟正文数抢
+                                    modifier = Modifier
+                                        .align(Alignment.TopStart)
+                                        .offset(y = (-6.4).dp)
+                                        .padding(start = commentBadgeStart)
+                                        // 槽宽只够「999+」：万一更长也不截断，往右边溢出去
+                                        .wrapContentWidth(Alignment.Start, unbounded = true)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -545,7 +581,7 @@ private fun PlayerControls(
                     ),
                     contentDescription = state.playMode.label,
                     modifier = Modifier.size(23.dp),
-                    tint = Color.White.copy(alpha = 0.85f)
+                    tint = FathomColors.White.copy(alpha = 0.85f)
                 )
             }
             Box(
@@ -554,7 +590,7 @@ private fun PlayerControls(
                     .pressClick { state.playPrev() },
                 contentAlignment = Alignment.Center
             ) {
-                PrevGlyph(Modifier.size(32.dp), Color.White)
+                PrevGlyph(Modifier.size(32.dp), FathomColors.White)
             }
             Box(
                 Modifier
@@ -562,7 +598,7 @@ private fun PlayerControls(
                     .pressClick { state.togglePlay() },
                 contentAlignment = Alignment.Center
             ) {
-                PlayPauseGlyph(state.playing, Modifier.size(54.dp), Color.White)
+                PlayPauseGlyph(state.playing, Modifier.size(54.dp), FathomColors.White)
             }
             Box(
                 Modifier
@@ -570,7 +606,7 @@ private fun PlayerControls(
                     .pressClick { state.playNext() },
                 contentAlignment = Alignment.Center
             ) {
-                NextGlyph(Modifier.size(32.dp), Color.White)
+                NextGlyph(Modifier.size(32.dp), FathomColors.White)
             }
             Box(
                 Modifier
@@ -582,7 +618,7 @@ private fun PlayerControls(
                     painter = painterResource(R.drawable.ic_flat_queue),
                     contentDescription = "播放列表",
                     modifier = Modifier.size(23.dp),
-                    tint = Color.White.copy(alpha = 0.85f)
+                    tint = FathomColors.White.copy(alpha = 0.85f)
                 )
             }
         }
@@ -597,14 +633,14 @@ private fun TranslationToggle(state: AppState, modifier: Modifier = Modifier) {
             .size(24.dp)
             .pressClick(pressedScale = 0.86f) { state.toggleLyricTranslation() }
             .clip(CircleShape)
-            .background(Color.White.copy(alpha = if (state.lyricTranslation) 0.1f else 0.05f)),
+            .background(FathomColors.White.copy(alpha = if (state.lyricTranslation) 0.1f else 0.05f)),
         contentAlignment = Alignment.Center
     ) {
         Text(
             "译",
             fontSize = 10.sp,
             fontWeight = FontWeight.Normal,
-            color = if (state.lyricTranslation) Color.White.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.28f)
+            color = if (state.lyricTranslation) FathomColors.White.copy(alpha = 0.5f) else FathomColors.White.copy(alpha = 0.28f)
         )
     }
 }
@@ -703,7 +739,9 @@ private fun LyricsPane(
             state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 32.dp)
+                // 歌词左右内边距取页面统一档：当前句会放大 4%（约等于两侧各多出 8dp），
+                // 边距小于这个值就会被放大后的字顶到屏幕边缘
+                .padding(horizontal = FathomSpace.pageEdge)
                 .then(clickModifier)
                 .then(fadeModifier),
             userScrollEnabled = true
@@ -713,7 +751,7 @@ private fun LyricsPane(
                     Text(
                         "纯音乐，请欣赏",
                         fontSize = 18.sp,
-                        color = Color.White.copy(alpha = 0.9f),
+                        color = FathomColors.White.copy(alpha = 0.9f),
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center
                     )
@@ -739,7 +777,8 @@ private fun LyricsPane(
                             Modifier
                                 .fillMaxWidth()
                                 .graphicsLayer {
-                                    val scale = 1f + 0.06f * emphasis
+                                    // 放大系数必须留在左右内边距里：1.06 那一档会让长句溢出到屏幕边
+                                    val scale = 1f + 0.04f * emphasis
                                     scaleX = scale
                                     scaleY = scale
                                     alpha = if (index == cutIndex) 0f else 1f
@@ -754,7 +793,7 @@ private fun LyricsPane(
                                 fontSize = 16.sp,
                                 lineHeight = 24.sp,
                                 fontWeight = FontWeight.Normal,
-                                color = Color.White.copy(alpha = 0.42f + 0.58f * emphasis),
+                                color = FathomColors.White.copy(alpha = 0.42f + 0.58f * emphasis),
                                 textAlign = TextAlign.Center,
                                 modifier = Modifier.fillMaxWidth()
                             )
@@ -763,7 +802,7 @@ private fun LyricsPane(
                                     line.translation,
                                     fontSize = 12.sp,
                                     lineHeight = 17.sp,
-                                    color = Color.White.copy(alpha = 0.3f + 0.48f * emphasis),
+                                    color = FathomColors.White.copy(alpha = 0.3f + 0.48f * emphasis),
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -784,7 +823,7 @@ private fun LyricsPane(
                                     },
                                 contentAlignment = Alignment.Center
                             ) {
-                                PlayGlyph(Modifier.size(16.dp), Color.White)
+                                PlayGlyph(Modifier.size(16.dp), FathomColors.White)
                             }
                         }
                     }
@@ -904,15 +943,15 @@ internal fun CommentsSheet(state: AppState) {
                 .padding(horizontal = 18.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("评论", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            Text("评论", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = FathomColors.White)
             Spacer(Modifier.width(8.dp))
             if (state.commentTotal > 0) {
-                Text("${state.commentTotal}", fontSize = 11.sp, color = Color.White.copy(alpha = 0.5f))
+                Text("${state.commentTotal}", fontSize = 11.sp, color = FathomColors.White.copy(alpha = 0.5f))
             }
         }
         if (state.commentsError != null && all.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                Text(state.commentsError ?: "", fontSize = 12.sp, color = Color.White.copy(alpha = 0.45f))
+                Text(state.commentsError ?: "", fontSize = 12.sp, color = FathomColors.White.copy(alpha = 0.45f))
             }
             return@Column
         }
@@ -928,7 +967,7 @@ internal fun CommentsSheet(state: AppState) {
             if (state.commentsLoading) {
                 item {
                     Box(Modifier.fillMaxWidth().padding(vertical = 14.dp), contentAlignment = Alignment.Center) {
-                        Text("加载中…", fontSize = 11.sp, color = Color.White.copy(alpha = 0.4f))
+                        Text("加载中…", fontSize = 11.sp, color = FathomColors.White.copy(alpha = 0.4f))
                     }
                 }
             }
@@ -941,7 +980,7 @@ private fun SectionLabel(text: String) {
     Text(
         text,
         fontSize = 11.sp,
-        color = Color.White.copy(alpha = 0.45f),
+        color = FathomColors.White.copy(alpha = 0.45f),
         modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
     )
 }
@@ -956,14 +995,14 @@ private fun CommentRow(item: CommentItem) {
         AvatarImage(item.avatarUrl, 32.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(item.nickname, fontSize = 12.sp, color = Color.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(item.nickname, fontSize = 12.sp, color = FathomColors.White.copy(alpha = 0.6f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Spacer(Modifier.height(3.dp))
-            Text(renderCommentEmoji(item.content), fontSize = 14.sp, lineHeight = 20.sp, color = Color.White.copy(alpha = 0.92f))
+            Text(renderCommentEmoji(item.content), fontSize = 14.sp, lineHeight = 20.sp, color = FathomColors.White.copy(alpha = 0.92f))
             Spacer(Modifier.height(5.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(relativeTime(item.timeMs), fontSize = 10.sp, color = Color.White.copy(alpha = 0.35f))
+                Text(relativeTime(item.timeMs), fontSize = 10.sp, color = FathomColors.White.copy(alpha = 0.35f))
                 Spacer(Modifier.weight(1f))
-                Text("♡ ${item.likedCount}", fontSize = 10.sp, color = Color.White.copy(alpha = 0.45f))
+                Text("♡ ${item.likedCount}", fontSize = 10.sp, color = FathomColors.White.copy(alpha = 0.45f))
             }
         }
     }
@@ -1042,13 +1081,13 @@ private fun SeekBar(
         val top = (size.height - barHeight) / 2f
         val radius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f)
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.22f),
+            color = FathomColors.White.copy(alpha = 0.22f),
             topLeft = Offset(0f, top),
             size = androidx.compose.ui.geometry.Size(size.width, barHeight),
             cornerRadius = radius
         )
         drawRoundRect(
-            color = Color.White.copy(alpha = 0.92f),
+            color = FathomColors.White.copy(alpha = 0.92f),
             topLeft = Offset(0f, top),
             size = androidx.compose.ui.geometry.Size(size.width * fraction, barHeight),
             cornerRadius = radius
@@ -1063,15 +1102,15 @@ private fun TimeRow(state: AppState, showLoading: Boolean) {
     // 加载提示贴进度条正下方居中，叠在时间行里，不额外占一排
     Box(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(state.positionMs.asClock(), fontSize = 10.sp, color = Color.White.copy(alpha = 0.62f))
+            Text(state.positionMs.asClock(), fontSize = 10.sp, color = FathomColors.White.copy(alpha = 0.62f))
             Spacer(Modifier.weight(1f))
-            Text(state.durationMs.asClock(), fontSize = 10.sp, color = Color.White.copy(alpha = 0.62f))
+            Text(state.durationMs.asClock(), fontSize = 10.sp, color = FathomColors.White.copy(alpha = 0.62f))
         }
         if (showLoading) {
             Text(
                 "正在从音源加载…",
                 fontSize = 9.sp,
-                color = Color.White.copy(alpha = 0.55f),
+                color = FathomColors.White.copy(alpha = 0.55f),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .offset(y = (-2).dp)
@@ -1121,13 +1160,13 @@ private fun CoverCommentPage(
                         },
                         fontSize = 17.sp,
                         lineHeight = 28.sp,
-                        color = Color.White
+                        color = FathomColors.White
                     )
                     Spacer(Modifier.height(16.dp))
                     Text(
                         "来自${item.nickname}的评论",
                         fontSize = 11.sp,
-                        color = Color.White.copy(alpha = 0.6f)
+                        color = FathomColors.White.copy(alpha = 0.6f)
                     )
                 }
             }
@@ -1135,7 +1174,7 @@ private fun CoverCommentPage(
             Text(
                 "还没有评论",
                 fontSize = 13.sp,
-                color = Color.White.copy(alpha = 0.45f),
+                color = FathomColors.White.copy(alpha = 0.45f),
                 modifier = Modifier.padding(horizontal = 28.dp)
             )
         }

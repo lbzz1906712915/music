@@ -71,6 +71,10 @@ dependencies {
     implementation("androidx.media3:media3-session:1.4.1")
     implementation("androidx.media:media:1.7.0")
     implementation("com.google.zxing:core:3.5.3")
+    // 音源脚本运行时（QuickJS）：替代 WebView，冷启动几十毫秒。
+    // 选 quickjs-kt 而不是 app.cash 那版：LX 脚本全靠 Promise 链，只有它会在 evaluate 后
+    // 排空微任务（app.cash 版不跑作业队列，脚本的 inited 永远回不来）。
+    implementation("io.github.dokar3:quickjs-kt:1.0.14")
 
     // ui-tooling 只服务 IDE 预览/布局检查器，运行期不参与界面；不进装机包（2026-11-15）。
 }

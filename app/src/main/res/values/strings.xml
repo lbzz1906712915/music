@@ -2,4 +2,8 @@
 <resources>
     <string name="app_name">聆</string>
     <string name="notification_channel_name">播放控制</string>
+    <string name="shortcut_daily_short">每日推荐</string>
+    <string name="shortcut_daily_long">播放今日推荐歌单</string>
+    <string name="shortcut_liked_short">收藏音乐</string>
+    <string name="shortcut_liked_long">播放收藏的歌曲</string>
 </resources>
