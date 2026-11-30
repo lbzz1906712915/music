@@ -130,12 +130,18 @@ class AppState(private val context: Context) {
                 }
                 return
             }
+            // 解析/换源还在跑（resolveAndPlay 正在等这首歌出声）：换源由它的循环接着走。
+            // 这里既不能 cancel 也不能标 failed——此刻 lastSourceName 可能已经换成下一家，
+            // 立刻再 cancel 会把正在试的那家掐掉，表现就是“试到一半不再换源、直接停住”。
+            if (playJob?.isActive == true) {
+                Log.i(TAG, "player error during attempt, loop will switch: ${error.errorCodeName}")
+                return
+            }
             val src = lastSourceName ?: return
             val srcId = sources.firstOrNull { it.name == src }?.id
             // 只在这一轮里跳过这家：一首歌放不出来不代表这条音源不可用
-            if (srcId != null) failedSources += srcId
+            if (srcId != null && srcId !in failedSources) failedSources += srcId
             showToast("${src} 播放失败，换下一个音源")
-            playJob?.cancel()
             playJob = scope.launch { resolveAndPlay(track) }
         }
     }
@@ -438,6 +444,8 @@ class AppState(private val context: Context) {
 
     /** 本次播放已经上报过，避免播完切歌时重复上报。 */
     private var reportGuardId: String? = null
+    /** 刚才那条流是不是被播放器明确报错（不是单纯缓冲慢）：报错的地址不值得再宽限重试。 */
+    private var lastAttemptErrored = false
 
     val current: Track get() = currentTrack ?: EMPTY
 
@@ -1552,65 +1560,123 @@ class AppState(private val context: Context) {
                 return
             }
             playingLocalId = null
-            val candidates = sources.filter { it.enabled && it.failCount < 3 && it.id !in failedSources }
+            lastAttemptErrored = false
+            // 音源挑选：只挑已经 init 的脚本，并且把“自报支持这首歌平台”的排在前面。
+            // 之前是所有启用的音源一律按顺序试，不支持这个平台的也占掉 2 秒预算，
+            // 轮到真能放的那家时整轮已经耗光了。
+            val pool = sources.filter { it.enabled && it.failCount < 3 && it.id !in failedSources }
+            fun rank(src: AudioSource): Int = platformRank(src, track.platform)
+            fun candidatesNow(): List<AudioSource> =
+                pool.filter { engine.isInited(it.id) }.sortedBy { rank(it) }
+
+            // 冷启动（桌面快捷方式直接起播）时脚本还在注入：先等能用的脚本就位，
+            // 这段等待不算进每家的 2 秒预算，否则等于把启动耗时记在音源头上。
+            var warmupTimedOut = false
+            if (candidatesNow().isEmpty() && engine.loadingCount > 0) {
+                warmupTimedOut = withTimeoutOrNull(ENGINE_WARMUP_MS) {
+                    while (candidatesNow().isEmpty() && engine.loadingCount > 0 &&
+                        currentTrack?.id == track.id
+                    ) delay(100)
+                    true
+                } == null
+            }
+            // 等不到能用的脚本时退回“所有启用音源”，至少还有试一次的机会
+            val candidates = candidatesNow().ifEmpty { pool.sortedBy { rank(it) } }
             if (candidates.isEmpty()) {
                 showToast("没有可用音源，去音源页测试一下")
                 playing = false
                 return
             }
-            // 冷启动（桌面快捷方式直接起播）时音源脚本还在 WebView 里排队注入，
-            // 这时解析只会拿到“脚本未就绪”，几毫秒就把所有音源判死。先等脚本就位；
-            // 这段等待不算进每家的 2 秒预算，否则等于把启动耗时记在音源头上。
-            var warmupTimedOut = false
-            if (engine.loadingCount > 0) {
-                warmupTimedOut = withTimeoutOrNull(ENGINE_WARMUP_MS) {
-                    while (engine.loadingCount > 0 && currentTrack?.id == track.id) delay(100)
-                    true
-                } == null
-            }
-            Log.d(
-                "AppState",
+            Log.i(
+                TAG,
                 "resolve ${track.id} cache=${file != null} loading=${engine.loadingCount} " +
-                    "warmupTimeout=$warmupTimedOut candidates=${candidates.size}",
+                    "warmupTimeout=$warmupTimedOut candidates=" +
+                    candidates.joinToString { "${it.name}(${rank(it)})" },
             )
-            for (src in candidates) {
-                if (currentTrack?.id != track.id) return
-                // 每家音源一共只给 2 秒：解析慢、连不上、缓冲卡住都算“没加载出来”，
-                // 立刻换下一家，不在一条烂源上干等（用户 2026-11-23 定）。
-                val deadline = SystemClock.elapsedRealtime() + ATTEMPT_BUDGET_MS
-                for (quality in qualityChain(src.id)) {
+            // 每家音源一共只给 2 秒：解析慢、连不上、缓冲卡住都算“没加载出来”，
+            // 立刻换下一家，不在一条烂源上干等（用户 2026-11-23 定）。
+            //
+            // 关键：候选不能开头一次性定死。脚本是逐个 init 的（实测两家差 31ms 就位），
+            // 以前在这里取一次快照，后来才就位的音源永远不会被试——第一家一超时，
+            // 整轮就结束，表现出来就是“第一次失败以后就停住，再点一次播放才继续”
+            // （用户 2026-11-30 报的）。所以每轮重新取“还没试过的音源”。
+            var lastUrl: String? = null
+            var lastName: String? = null
+            var lastQual: String? = null
+            var errored = false
+            val tried = mutableSetOf<String>()
+            var round = 0
+            while (currentTrack?.id == track.id) {
+                round++
+                val next = candidatesNow().filter { it.id !in tried }
+                if (next.isEmpty()) {
+                    // 还没试的脚本可能正在 init：等它一下再取，别急着收工
+                    val waiting = pool.any { it.id !in tried && !engine.isInited(it.id) }
+                    if (!waiting || round > MAX_SWITCH_ROUNDS) break
+                    Log.i(TAG, "wait more sources for ${track.id} (round $round)")
+                    delay(SWITCH_RETRY_MS)
+                    continue
+                }
+                for (src in next) {
+                    tried += src.id
                     if (currentTrack?.id != track.id) return
-                    val left = deadline - SystemClock.elapsedRealtime()
-                    if (left <= 0L) break
-                    val url = withTimeoutOrNull(left) {
-                        engine.resolve(
+                    val deadline = SystemClock.elapsedRealtime() + ATTEMPT_BUDGET_MS
+                    for (quality in qualityChain(src.id)) {
+                        if (currentTrack?.id != track.id) return
+                        val left = deadline - SystemClock.elapsedRealtime()
+                        if (left <= 0L) break
+                        Log.i(TAG, "try ${src.name} ${track.id} $quality left=${left}ms")
+                        val url = engine.resolve(
                             scriptId = src.id,
                             platform = track.platform,
                             songId = track.songId.ifBlank { track.id.substringAfter(":") },
                             info = musicInfo(track),
                             quality = quality,
+                            budgetMs = left,
                         )
+                        Log.i(TAG, "try ${src.name} ${track.id} $quality -> ${url?.take(50) ?: "null"}")
+                        if (url == null) continue
+                        lastUrl = url
+                        lastName = src.name
+                        lastQual = quality
+                        lastSourceName = src.name
+                        lastQuality = quality
+                        playUrl(url, track)
+                        // 暂停状态不用等出声，解析到地址就算成功
+                        val started = !playIntent || awaitPlaybackStart(
+                            track,
+                            (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L),
+                        )
+                        if (started) {
+                            // 收藏的歌顺手把整首拉到本地，这是唯一会写缓存的地方。
+                            scope.launch { ensureOffline(track, url) }
+                            return
+                        }
+                        // 2 秒内没出声：停掉这条卡住的流，换下一家。
+                        // 不把音源记成失败——同一首歌不同音源有差异，换一家能放不代表这条源坏了。
+                        resolvedUrls.remove(track.id)
+                        errored = errored || lastAttemptErrored
+                        lastAttemptErrored = false
+                        player.stop()
+                        break
                     }
-                    if (url == null) continue
-                    lastSourceName = src.name
-                    lastQuality = quality
-                    playUrl(url, track)
-                    // 暂停状态不用等出声，解析到地址就算成功
-                    val started = !playIntent || awaitPlaybackStart(
-                        track,
-                        (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L),
-                    )
-                    if (started) {
-                        // 收藏的歌顺手把整首拉到本地，这是唯一会写缓存的地方。
-                        scope.launch { ensureOffline(track, url) }
-                        return
-                    }
-                    // 2 秒内没出声：停掉这条卡住的流，换下一家。
-                    // 不把音源记成失败——同一首歌不同音源有差异，换一家能放不代表这条源坏了。
-                    resolvedUrls.remove(track.id)
-                    player.stop()
-                    break
                 }
+            }
+            // 全部试完仍没出声，但至少有一条流“地址拿到了、只是起播慢”：给它一次更长的宽限。
+            // 不要在正好没起来的时候直接停下、等用户再点一次播放
+            // （用户 2026-11-30 报的“失败了就停住，再点一下才正常”）。
+            val retry = lastUrl
+            if (retry != null && !errored && currentTrack?.id == track.id && playIntent) {
+                Log.i(TAG, "final grace for ${lastName ?: ""} ${retry.take(60)}")
+                lastSourceName = lastName
+                lastQuality = lastQual
+                playUrl(retry, track)
+                if (awaitPlaybackStart(track, FINAL_GRACE_MS)) {
+                    scope.launch { ensureOffline(track, retry) }
+                    return
+                }
+                resolvedUrls.remove(track.id)
+                player.stop()
             }
             showToast(if (warmupTimedOut) "音源还在加载，等几秒再试" else "所有音源都没加载出来")
             playing = false
@@ -1633,7 +1699,11 @@ class AppState(private val context: Context) {
                 if (player.isPlaying && player.currentMediaItem?.mediaId == track.id) {
                     return@withTimeoutOrNull true
                 }
-                if (player.playerError != null) return@withTimeoutOrNull false
+                if (player.playerError != null) {
+                    // 明确报错的地址重试也没用；卡在缓冲里的才值得再宽限一次
+                    lastAttemptErrored = true
+                    return@withTimeoutOrNull false
+                }
                 delay(80)
             }
             false
@@ -1669,6 +1739,16 @@ class AppState(private val context: Context) {
             freq < 250 -> 700
             freq > 6000 -> -200
             else -> 0
+        }
+    }
+
+    /** 音源排序：明确支持这首歌平台的优先，没报平台的其次，明确不支持的排最后。 */
+    private fun platformRank(src: AudioSource, platform: String): Int {
+        val p = platform.uppercase()
+        return when {
+            src.platforms.isEmpty() -> 1
+            p in src.platforms -> 0
+            else -> 2
         }
     }
 
@@ -1771,7 +1851,9 @@ class AppState(private val context: Context) {
 
     /** 只有拿地址用，不碰播放器。 */
     private suspend fun resolveUrlFor(track: Track): String? {
-        val candidates = sources.filter { it.enabled && it.failCount < 3 }
+        val candidates = sources
+            .filter { it.enabled && it.failCount < 3 && it.id !in failedSources && engine.isInited(it.id) }
+            .sortedBy { platformRank(it, track.platform) }
         for (src in candidates) {
             for (quality in qualityChain(src.id)) {
                 val url = engine.resolve(
@@ -2458,6 +2540,12 @@ class AppState(private val context: Context) {
         }
         var url: String? = null
         if (source != null) {
+            // 脚本还没 inited 时问它只会立刻回“脚本未就绪”，先等它起来（冷启动刚开 App 时很常见）
+            if (!engine.isInited(id)) {
+                withTimeoutOrNull(ENGINE_WARMUP_MS) {
+                    while (!engine.isInited(id)) delay(100)
+                }
+            }
             for (quality in qualityChain(id)) {
                 url = engine.resolve(
                     scriptId = id,
@@ -2704,6 +2792,8 @@ class AppState(private val context: Context) {
     }
 
     companion object {
+        /** 播放/换源过程日志。默认 INFO：这台机器上 D 级会被系统吞掉，看不到换源过程。 */
+        private const val TAG = "AppState"
         /** 进程内当前驱动播放器的界面实例；新的接管时让旧的停手。 */
         private var activeState: WeakReference<AppState>? = null
 
@@ -2715,6 +2805,12 @@ class AppState(private val context: Context) {
         private const val ATTEMPT_BUDGET_MS = 2_000L
         /** 冷启动时最多等音源脚本注入多久（这段时间不算进解析预算）。 */
         private const val ENGINE_WARMUP_MS = 10_000L
+        /** 所有音源都试完后，对“地址已拿到、只是没出声”的那条流再宽限多久。 */
+        private const val FINAL_GRACE_MS = 6_000L
+        /** 还有脚本在 init 时，等多久再取一次“还没试过的音源”。 */
+        private const val SWITCH_RETRY_MS = 400L
+        /** 换源轮次上限：防止脚本一直 init 不了时无限等（每轮至少试一家）。 */
+        private const val MAX_SWITCH_ROUNDS = 40
 
         val EMPTY = Track(
             id = "empty",

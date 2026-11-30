@@ -33,7 +33,7 @@ interface SourceEngine {
     var onLog: ((String) -> Unit)?
     /** 某份脚本没跑起来（语法不兼容、文件只下了一半）：id 到原因，给音源页提示用。 */
     var onScriptError: ((String, String) -> Unit)?
-    /** 还有几份脚本没加载完。冷启动起播前要等它归零。 */
+    /** 还有几份脚本没加载完（代码跑完且 init 回过 inited）。冷启动起播前要等它归零。 */
     val loadingCount: Int
     val isStarted: Boolean
 
@@ -41,6 +41,8 @@ interface SourceEngine {
     fun addScripts(specs: List<ScriptSpec>): Int
     fun removeScript(id: String)
     suspend fun awaitLoaded(timeoutMs: Long = 25_000L): Boolean
+    /** 这家脚本是不是已经 init（回过 inited）。没有就别用它的 2 秒预算。 */
+    fun isInited(scriptId: String): Boolean
 
     suspend fun resolve(
         scriptId: String,
@@ -48,6 +50,8 @@ interface SourceEngine {
         songId: String,
         info: JSONObject,
         quality: String = "320k",
+        /** 这次解析最多等多久。调用方按“每家 2 秒”的剩余预算传进来，到点就换下一家。 */
+        budgetMs: Long = 10_000L,
     ): String?
 
     fun release()

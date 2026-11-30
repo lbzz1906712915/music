@@ -10,6 +10,7 @@ import com.dokar.quickjs.binding.FunctionBinding
 import com.dokar.quickjs.binding.define
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.cancel
@@ -21,17 +22,19 @@ import org.json.JSONObject
 import java.io.File
 import java.util.Collections
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 嵌入式 QuickJS 版的音源运行时：代替 WebView 跑洛雪 LX 脚本。
  *
  * 一个脚本一个 QuickJs 上下文（等价于 WebView 版每个脚本一个 iframe），脚本之间不撞全局变量；
- * 所有 JS 调用都在同一条后台线程上（QuickJs 非线程安全）。
- * 网络仍走 [LxHttp]；脚本自己的定时器由 [pumpLoop] 周期性调 `__lxTick()` 驱动。
+ * 每个上下文再独占一条后台线程（QuickJs 非线程安全，不能跨线程调用）。
  *
- * 用 quickjs-kt 而不是 app.cash.quickjs 的原因：LX 脚本全是 Promise 链（init 里
- * `lx.request(...).then(...)`、解析里 async/await），quickjs-kt 的 evaluate 会把微任务排空，
- * 而 app.cash 那版不跑作业队列，脚本的 inited 永远回不来。
+ * 为什么必须一源一线程：脚本的网络请求是同步阻塞在 JS 线程上的，共用一条线程时
+ * 第一家卡在请求里，后面所有音源都得排队——外层 2 秒预算一到，它们连一次都没跑就被判失败，
+ * 表现就是「第一次音源加载失败后就停住不再换源」。分开以后烂源只拖累它自己。
+ *
+ * 网络仍走 [LxHttp]；脚本自己的定时器由各自的 [pumpLoop] 周期性调 `__lxTick()` 驱动。
  */
 class QuickJsEngine(private val context: Context) : SourceEngine {
 
@@ -39,22 +42,39 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
         const val TAG = "QuickJsEngine"
         const val PUMP_IDLE_MS = 120L
         const val PUMP_BUSY_MS = 15L
+        /** 脚本代码跑完后再宽限多久等它 send(inited)；过期就判它这轮用不了。 */
+        const val INIT_GRACE_MS = 8_000L
         /** 一家音源解析的总预算，和 [com.lbzz.music.data.AppState] 里的 2 秒对齐。 */
         const val RESOLVE_BUDGET_MS = 2_000L
     }
 
-    private inner class Runtime(val spec: ScriptSpec, val js: QuickJs) {
+    /** 一份脚本的全部运行态：JS 上下文 + 独占线程 + 定时器泵。 */
+    private inner class Runtime(
+        val spec: ScriptSpec,
+        val js: QuickJs,
+        val thread: java.util.concurrent.ExecutorService,
+        val dispatcher: kotlinx.coroutines.CoroutineDispatcher,
+    ) {
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
         val pending = Collections.synchronizedMap(mutableMapOf<Long, CompletableDeferred<String?>>())
         @Volatile var timers = 0
         /** 本次解析的截止时刻（elapsedRealtime）；0 表示不在解析，脚本请求用默认超时。 */
         @Volatile var deadlineMs = 0L
+        /** 脚本已经 send 过 inited：只有 inited 之后 handlers.request 才真的可用。 */
+        @Volatile var inited = false
+
+        fun shutdown() {
+            scope.cancel()
+            pending.values.forEach { it.complete(null) }
+            pending.clear()
+            // js.close 必须在自己的线程上跑；线程正卡在同步请求里时要等它出来，所以只排队不阻塞。
+            runCatching { thread.execute { runCatching { js.close() } } }
+            runCatching { thread.shutdown() }
+        }
     }
 
-    private val thread = Executors.newSingleThreadExecutor { r ->
-        Thread(r, "lx-quickjs").apply { priority = Thread.NORM_PRIORITY }
-    }
-    private val dispatcher = thread.asCoroutineDispatcher()
-    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
+    /** 只做编排（不碰 JS）的调度线程，JS 调用全部下发到各脚本自己的线程。 */
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val main = Handler(Looper.getMainLooper())
 
     private val specs = mutableListOf<ScriptSpec>()
@@ -67,11 +87,24 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
     private val caps = Collections.synchronizedMap(linkedMapOf<String, Caps>())
     private val runtimes = Collections.synchronizedMap(mutableMapOf<String, Runtime>())
     private val ready = Collections.synchronizedSet(mutableSetOf<String>())
-    private var seq = 0L
+    /** 跑不起来或始终没 init 的脚本：别再算进“等脚本就位”，否则每次起播都要干等满 10 秒。 */
+    private val broken = Collections.synchronizedSet(mutableSetOf<String>())
+    private val seq = AtomicLong(0L)
     @Volatile private var started = false
 
     override val isStarted: Boolean get() = started
-    override val loadingCount: Int get() = scripts.count { it.id !in ready }
+
+    /**
+     * 还没就位（代码跑完且 init 回了 inited）的脚本数。冷启动起播前要等它归零；
+     * 只按“代码跑完”判定会让起播早于 inited，拿到一片“脚本未就绪”的秒失败。
+     */
+    override val loadingCount: Int
+        get() = scripts.count {
+            it.id !in broken && (it.id !in ready || runtimes[it.id]?.inited != true)
+        }
+
+    /** 这家脚本能不能解析了：init 已经回过 inited。 */
+    override fun isInited(scriptId: String): Boolean = runtimes[scriptId]?.inited == true
 
     private val shim: String by lazy {
         runCatching {
@@ -82,7 +115,6 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
     override fun start() {
         if (started) return
         started = true
-        scope.launch { pumpLoop() }
     }
 
     override fun addScripts(specs: List<ScriptSpec>): Int {
@@ -96,13 +128,12 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
     }
 
     override fun removeScript(id: String) {
-        scope.launch {
-            runtimes.remove(id)?.let { runCatching { it.js.close() } }
-            caps.remove(id)
-            ready.remove(id)
-            synchronized(specs) { specs.removeAll { it.id == id } }
-            publishCaps()
-        }
+        synchronized(specs) { specs.removeAll { it.id == id } }
+        runtimes.remove(id)?.shutdown()
+        caps.remove(id)
+        ready.remove(id)
+        broken.remove(id)
+        publishCaps()
     }
 
     override suspend fun awaitLoaded(timeoutMs: Long): Boolean {
@@ -120,31 +151,45 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
         songId: String,
         info: JSONObject,
         quality: String,
-    ): String? = withContext(dispatcher) {
-        val rt = runtimes[scriptId] ?: return@withContext null
-        val reqId = ++seq
+        budgetMs: Long,
+    ): String? {
+        val rt = runtimes[scriptId] ?: return null
+        // 没 inited 就别问了：shim 只会立刻回“脚本未就绪”，白占一家的 2 秒预算
+        if (!rt.inited) {
+            Log.i(TAG, "resolve $scriptId skipped: 脚本未就绪")
+            return null
+        }
+        val reqId = seq.incrementAndGet()
         val deferred = CompletableDeferred<String?>()
         rt.pending[reqId] = deferred
-        try {
-            // 参数顺序必须和 shim 的 __lxResolve(reqId, platform, quality, infoJson) 严格一致：
-            // 少一个、多一个都会整体错位——platform 收到脚本 id、infoJson 收到品质串，
-            // 表现就是每份脚本都“秒失败”（不支持的音源 / 无法获取歌曲ID）。
-            val js = "typeof __lxResolve === 'function' && __lxResolve($reqId, " +
-                "${JSONObject.quote(platform)}, " +
-                "${JSONObject.quote(quality)}, ${JSONObject.quote(info.toString())})"
-            Log.i(TAG, "resolve $scriptId platform=$platform quality=$quality song=$songId")
-            rt.deadlineMs = SystemClock.elapsedRealtime() + RESOLVE_BUDGET_MS
-            runCatching { rt.js.evaluate<Any?>(js, "resolve.js") }
-                .onFailure { Log.w(TAG, "resolve eval ${scriptId}: ${it.message}") }
-            withTimeoutOrNull(30_000L) {
-                while (!deferred.isCompleted) {
-                    tick(rt)
-                    delay(10)
-                }
-                deferred.await()
+        // 参数顺序必须和 shim 的 __lxResolve(reqId, platform, quality, infoJson) 严格一致：
+        // 少一个、多一个都会整体错位——platform 收到脚本 id、infoJson 收到品质串，
+        // 表现就是每份脚本都“秒失败”（不支持的音源 / 无法获取歌曲ID）。
+        val js = "typeof __lxResolve === 'function' && __lxResolve($reqId, " +
+            "${JSONObject.quote(platform)}, " +
+            "${JSONObject.quote(quality)}, ${JSONObject.quote(info.toString())})"
+        Log.i(TAG, "resolve $scriptId platform=$platform quality=$quality song=$songId")
+        // 关键：eval 丢到脚本自己那条线程上跑，这里只等结果，不把调用方一起钉住。
+        // 脚本的 HTTP 是同步阻塞的，以前用 withContext(rt.dispatcher) 把 eval 和等待放在一起，
+        // 一家卡住就同时钉死了换源循环——超时到了也取消不掉，循环再也走不到下一家，
+        // 表现就是“第一次音源失败后停住，再点一次播放才从下一家开始”（用户 2026-11-30 报的）。
+        //
+        // 预算也必须留在 eval 内部管：外层超时后我们就不再管这条请求了，
+        // 但脚本线程还在里面跑，此时把 deadlineMs 清成 0 会让它后面的 HTTP 掉回默认 15 秒，
+        // 于是放弃掉的烂源还能继续占着这条线程十几秒（实测日志里出现过 after 15000ms）。
+        rt.scope.launch {
+            val prevDeadline = rt.deadlineMs
+            rt.deadlineMs = SystemClock.elapsedRealtime() + budgetMs
+            try {
+                runCatching { rt.js.evaluate<Any?>(js, "resolve.js") }
+                    .onFailure { Log.w(TAG, "resolve eval $scriptId: ${it.message}") }
+            } finally {
+                rt.deadlineMs = prevDeadline
             }
+        }
+        return try {
+            withTimeoutOrNull(budgetMs) { deferred.await() }
         } finally {
-            rt.deadlineMs = 0L
             rt.pending.remove(reqId)
         }
     }
@@ -152,19 +197,16 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
     override fun release() {
         started = false
         scope.cancel()
-        runCatching {
-            thread.execute {
-                runtimes.values.forEach { runCatching { it.js.close() } }
-                runtimes.clear()
-            }
-        }
-        runCatching { thread.shutdown() }
+        val all = runtimes.values.toList()
+        runtimes.clear()
+        all.forEach { it.shutdown() }
     }
 
     // ---------------- 内部 ----------------
 
     private fun load(spec: ScriptSpec) {
-        scope.launch {
+        val rt = runtimes[spec.id] ?: createRuntime(spec) ?: return
+        rt.scope.launch {
             val code = runCatching {
                 val path = spec.codePath
                 if (!path.isNullOrBlank()) File(path).readText()
@@ -174,23 +216,17 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
             }.getOrNull()
             if (code.isNullOrBlank()) {
                 Log.w(TAG, "script ${spec.id} has no code (${spec.codePath ?: spec.asset})")
+                broken += spec.id
                 ready += spec.id
                 return@launch
             }
-            val js = runCatching { QuickJs.create(jobDispatcher = dispatcher) }.getOrElse {
-                Log.w(TAG, "create context failed: ${it.message}")
-                ready += spec.id
-                return@launch
-            }
-            val rt = Runtime(spec, js)
-            runtimes[spec.id] = rt
             val startedAt = System.currentTimeMillis()
             var step = "bind"
             try {
-                js.define("Native") {
+                rt.js.define("Native") {
                     function("post", FunctionBinding { args ->
                         handlePost(
-                            spec.id,
+                            rt,
                             args.getOrNull(0) as? String ?: "",
                             args.getOrNull(1) as? String ?: "",
                         )
@@ -212,30 +248,57 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
                     })
                 }
                 step = "shim(${shim.length}b)"
-                js.evaluate<Any?>(shim, "lx-shim.js")
+                rt.js.evaluate<Any?>(shim, "lx-shim.js")
                 step = "init"
-                js.evaluate<Any?>("__lxInit(${JSONObject.quote(spec.id)})", "lx-init.js")
+                rt.js.evaluate<Any?>("__lxInit(${JSONObject.quote(spec.id)})", "lx-init.js")
                 step = "code(${code.length}b)"
                 // evaluate 会把脚本里的 Promise 微任务排空，init 里的 inited 就是在这步回来的
-                js.evaluate<Any?>(code, "${spec.id}.js")
+                rt.js.evaluate<Any?>(code, "${spec.id}.js")
                 step = "tick"
                 rt.timers = tick(rt)
                 Log.i(TAG, "script ${spec.id} loaded in ${System.currentTimeMillis() - startedAt}ms timers=${rt.timers}")
             } catch (e: Throwable) {
                 Log.w(TAG, "script ${spec.id} failed at $step: ${e.javaClass.simpleName} ${e.message}")
+                broken += spec.id
                 val reason = "脚本跑不起来（$step）：${e.message ?: e.javaClass.simpleName}"
                 main.post { onScriptError?.invoke(spec.id, reason) }
             } finally {
                 ready += spec.id
             }
+            // 代码跑完却始终没 send(inited)（平台全不支持、初始化请求挂了）：宽限一下再判死，
+            // 否则每次起播都要白等满 10 秒等一个永远不会来的 inited。
+            delay(INIT_GRACE_MS)
+            if (!rt.inited) {
+                Log.w(TAG, "script ${spec.id} never inited in ${INIT_GRACE_MS}ms")
+                broken += spec.id
+            }
         }
     }
 
+    /** 建上下文 + 起自己的定时器泵；失败也算“就位”，否则起播会一直等它。 */
+    private fun createRuntime(spec: ScriptSpec): Runtime? {
+        // QuickJs 非线程安全：上下文必须绑在它自己那条线程上，所以先起线程再建上下文。
+        val thread = Executors.newSingleThreadExecutor { r ->
+            Thread(r, "lx-js-${spec.id}").apply { priority = Thread.NORM_PRIORITY }
+        }
+        val dispatcher = thread.asCoroutineDispatcher()
+        val js = runCatching { QuickJs.create(jobDispatcher = dispatcher) }.getOrElse {
+            Log.w(TAG, "create context failed: ${it.message}")
+            runCatching { thread.shutdown() }
+            ready += spec.id
+            return null
+        }
+        val rt = Runtime(spec, js, thread, dispatcher)
+        runtimes[spec.id] = rt
+        rt.scope.launch { pumpLoop(rt) }
+        return rt
+    }
+
     /** 定时器驱动：QuickJS 没有事件循环，setTimeout/setInterval 只能由外面反复戳。 */
-    private suspend fun pumpLoop() {
+    private suspend fun pumpLoop(rt: Runtime) {
         while (true) {
-            val busy = runtimes.values.any { it.pending.isNotEmpty() }
-            runtimes.values.toList().forEach { rt -> runCatching { tick(rt) } }
+            val busy = rt.pending.isNotEmpty()
+            runCatching { tick(rt) }
             delay(if (busy) PUMP_BUSY_MS else PUMP_IDLE_MS)
         }
     }
@@ -246,7 +309,8 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
         return rt.timers
     }
 
-    private fun handlePost(id: String, channel: String, payload: String) {
+    private fun handlePost(rt: Runtime, channel: String, payload: String) {
+        val id = rt.spec.id
         try {
             when (channel) {
                 "send" -> {
@@ -261,13 +325,14 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
                             for (i in 0 until arr.length()) qualities.add(arr.optString(i))
                         }
                     }
+                    rt.inited = true
+                    broken.remove(id)
                     caps[id] = Caps(platforms, qualities.toList())
                     Log.i(TAG, "inited $id platforms=$platforms qualities=$qualities")
                     publishCaps()
                 }
                 "resolve" -> {
                     val obj = JSONObject(payload)
-                    val rt = runtimes[id] ?: return
                     val url = if (obj.optBoolean("ok")) {
                         obj.optString("url").takeIf { it.startsWith("http") }
                     } else {
