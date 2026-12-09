@@ -43,27 +43,34 @@ fun MusicNoteGlyph(modifier: Modifier = Modifier, color: Color) {
 
 @Composable
 fun PlayGlyph(modifier: Modifier = Modifier, color: Color) {
-    TransportTriangle(modifier, color, left = false, inset = 0.16f)
+    // 主键暂停时露出来的就是这枚三角：圆角给足，尖角看着生硬（用户 2026-12-09 定）
+    TransportTriangle(modifier, color, left = false, inset = 0.16f, radiusRatio = 0.24f)
 }
 
 /** 上一首/下一首：圆角实心三角，和播放键同一套几何，不带竖条。 */
 @Composable
 fun PrevGlyph(modifier: Modifier = Modifier, color: Color) {
-    TransportTriangle(modifier, color, left = true, inset = 0.13f)
+    TransportTriangle(modifier, color, left = true, inset = 0.13f, radiusRatio = 0.32f)
 }
 
 @Composable
 fun NextGlyph(modifier: Modifier = Modifier, color: Color) {
-    TransportTriangle(modifier, color, left = false, inset = 0.13f)
+    TransportTriangle(modifier, color, left = false, inset = 0.13f, radiusRatio = 0.32f)
 }
 
 /** 统一画圆角三角，避免之前那种尖角；圆角半径跟图标尺寸走。 */
 @Composable
-private fun TransportTriangle(modifier: Modifier, color: Color, left: Boolean, inset: Float) {
+private fun TransportTriangle(
+    modifier: Modifier,
+    color: Color,
+    left: Boolean,
+    inset: Float,
+    radiusRatio: Float = 0.12f,
+) {
     Canvas(modifier) {
         val w = size.width
         val h = size.height
-        val radius = minOf(w, h) * 0.12f
+        val radius = minOf(w, h) * radiusRatio
         val tip = if (left) inset * w else (1f - inset) * w
         val base = if (left) (1f - inset) * w else inset * w
         val points = listOf(
@@ -107,8 +114,9 @@ fun PauseGlyph(modifier: Modifier = Modifier, color: Color) {
         val barW = w * 0.16f
         val top = h * 0.2f
         val barH = h * 0.6f
-        drawRoundRect(color, Offset(w * 0.28f, top), Size(barW, barH), cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.45f))
-        drawRoundRect(color, Offset(w * 0.56f, top), Size(barW, barH), cornerRadius = androidx.compose.ui.geometry.CornerRadius(barW * 0.45f))
+        val corner = androidx.compose.ui.geometry.CornerRadius(barW * 0.5f)
+        drawRoundRect(color, Offset(w * 0.28f, top), Size(barW, barH), cornerRadius = corner)
+        drawRoundRect(color, Offset(w * 0.56f, top), Size(barW, barH), cornerRadius = corner)
     }
 }
 

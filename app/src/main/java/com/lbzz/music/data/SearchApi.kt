@@ -1,5 +1,6 @@
 package com.lbzz.music.data
 
+import android.util.Log
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
@@ -120,6 +121,38 @@ object SearchApi {
         }
         // 最新发行的排前面；拿不到时间的排最后
         return out.sortedWith(compareByDescending<AlbumItem> { it.publishTime > 0 }.thenByDescending { it.publishTime })
+    }
+
+    /** 搜歌手：结果页第一条用它。cloudsearch 比老接口稳，老接口连打会 405。 */
+    fun artists(keyword: String, limit: Int = 5): List<ArtistItem> {
+        val q = URLEncoder.encode(keyword, "UTF-8")
+        val urls = listOf(
+            "https://music.163.com/api/cloudsearch/pc?s=$q&type=100&limit=$limit&offset=0",
+            "https://music.163.com/api/search/get/web?s=$q&type=100&limit=$limit&offset=0",
+        )
+        for (url in urls) {
+            val body = get(url) ?: continue
+            val arr = runCatching {
+                JSONObject(body).optJSONObject("result")?.optJSONArray("artists")
+            }.getOrNull() ?: continue
+            val out = ArrayList<ArtistItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optLong("id").takeIf { it > 0L }?.toString() ?: o.optString("id")
+                if (id.isBlank()) continue
+                out.add(
+                    ArtistItem(
+                        id = id,
+                        name = o.optString("name").ifBlank { "未知歌手" },
+                        avatarUrl = coverUrl(o.optString("picUrl").ifBlank { o.optString("img1v1Url") }, 200),
+                        albumSize = o.optInt("albumSize"),
+                        musicSize = o.optInt("musicSize"),
+                    )
+                )
+            }
+            if (out.isNotEmpty()) return out
+        }
+        return emptyList()
     }
 
     /** 专辑详情：封面、歌手和整张曲目。 */
@@ -394,12 +427,47 @@ object SearchApi {
     }
 
     fun lyric(songId: String): List<LyricLine> {
-        val url = "https://music.163.com/api/song/lyric?id=$songId&lv=-1&kv=-1&tv=-1"
-        val body = get(url) ?: return emptyList()
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
+        val body = get(lyricUrl(songId)) ?: return emptyList()
+        return parseLyricBody(body)
+    }
+
+    /**
+     * 带核对地取歌词：songId 指向的歌名跟正在放的这首对不上，说明 id 指错了（站外榜反查、
+     * 榜单位号复用都会这样），改用按歌名 + 艺人搜到的版本，别整首放着别人的词。
+     */
+    fun lyricChecked(songId: String, title: String, artist: String): List<LyricLine> {
+        val lines = lyric(songId)
+        if (lines.isEmpty()) return emptyList()
+        val meta = songTitle(songId) ?: return lines
+        val want = ExternalChartApi.norm(ExternalChartApi.stripFeat(title))
+        val got = ExternalChartApi.norm(ExternalChartApi.stripFeat(meta.first))
+        if (want.isBlank() || got.isBlank()) return lines
+        if (got == want || got.contains(want) || want.contains(got)) return lines
+        Log.w("SearchApi", "lyric id=$songId 指向《${meta.first}》，正在放《$title》，改按歌名找")
+        return lyricByKeyword(title, artist)
+    }
+
+    /** songId 指向的「歌名 to 艺人」，用来核对歌词归属；查不到返回 null。 */
+    private fun songTitle(songId: String): Pair<String, String>? {
+        val url = "https://music.163.com/api/song/detail?ids=" + URLEncoder.encode("[$songId]", "UTF-8")
+        val body = get(url) ?: return null
+        val songs = runCatching { JSONObject(body).optJSONArray("songs") }.getOrNull() ?: return null
+        val s = songs.optJSONObject(0) ?: return null
+        val names = (s.optJSONArray("artists") ?: s.optJSONArray("ar"))?.let { arr ->
+            (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name") }.joinToString("/")
+        }.orEmpty()
+        return s.optString("name") to names
+    }
+
+    private fun lyricUrl(songId: String) =
+        "https://music.163.com/api/song/lyric?id=$songId&lv=-1&kv=-1&tv=-1"
+
+    private fun parseLyricBody(body: String?): List<LyricLine> {
+        val root = body?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return emptyList()
         val lrc = root.optJSONObject("lrc")?.optString("lyric").orEmpty()
         if (lrc.isBlank()) return emptyList()
         val lines = parseLrc(lrc)
+        if (lines.isEmpty()) return emptyList()
         val tlyric = root.optJSONObject("tlyric")?.optString("lyric").orEmpty()
         if (tlyric.isBlank()) return lines
         val trans = parseLrc(tlyric)
@@ -410,6 +478,54 @@ object SearchApi {
             val text = if (hit != null && kotlin.math.abs(hit.timeMs - line.timeMs) <= 300L) hit.text else ""
             line.copy(translation = text)
         }
+    }
+
+    /**
+     * 按歌名 + 艺人兜底找歌词：songId 指向的版本没歌词（网易云只给了纯文本或空），
+     * 或者站外榜反查挑错了版本时用。歌名必须对得上，艺人只影响先后；试到有歌词为止。
+     *
+     * 走 [getForMatch] 那条不受 405 冷却影响的通道，否则一次限流会让后面所有歌都没词。
+     */
+    fun lyricByKeyword(title: String, artist: String, limit: Int = 4): List<LyricLine> {
+        val clean = ExternalChartApi.stripFeat(title).ifBlank { title }
+        val keyword = listOf(clean, artist).filter { it.isNotBlank() }.joinToString(" ")
+        val target = ExternalChartApi.norm(clean)
+        if (keyword.isBlank() || target.isBlank()) return emptyList()
+        val q = URLEncoder.encode(keyword, "UTF-8")
+        val body = getForMatch("https://music.163.com/api/cloudsearch/pc?s=$q&type=1&limit=10&offset=0")
+            ?: return emptyList()
+        val songs = runCatching {
+            JSONObject(body).optJSONObject("result")?.optJSONArray("songs")
+        }.getOrNull() ?: return emptyList()
+        val artistKey = ExternalChartApi.norm(artist)
+        val candidates = (0 until songs.length()).mapNotNull { i ->
+            val s = songs.optJSONObject(i) ?: return@mapNotNull null
+            val nt = ExternalChartApi.norm(ExternalChartApi.stripFeat(s.optString("name")))
+            if (nt.isBlank() || (nt != target && !nt.contains(target) && !target.contains(nt))) {
+                return@mapNotNull null
+            }
+            val names = (s.optJSONArray("ar") ?: s.optJSONArray("artists"))?.let { arr ->
+                (0 until arr.length()).mapNotNull { arr.optJSONObject(it)?.optString("name") }.joinToString("/")
+            }.orEmpty()
+            val score = (if (nt == target) 2 else 1) +
+                if (artistKey.isNotBlank() && ExternalChartApi.norm(names).contains(artistKey)) 1 else 0
+            s.optLong("id").toString() to score
+        }
+        candidates.sortedByDescending { it.second }.take(limit).forEach { (id, _) ->
+            val lines = lyricUnthrottled(id)
+            if (lines.isNotEmpty()) return lines
+        }
+        return emptyList()
+    }
+
+    /** 兜底链专用：只走最小间隔，不吃全局 405 冷却。 */
+    private fun lyricUnthrottled(songId: String): List<LyricLine> {
+        synchronized(matchLock) {
+            val wait = 120L - (System.currentTimeMillis() - lastMatchAt)
+            if (wait > 0) Thread.sleep(wait)
+            lastMatchAt = System.currentTimeMillis()
+        }
+        return parseLyricBody(requestOnce(lyricUrl(songId)))
     }
 
     private val timeTag = Regex("\\[(\\d{1,2}):(\\d{2})(?:[.:](\\d{1,3}))?]")
@@ -518,6 +634,10 @@ object SearchApi {
     @Volatile
     var cookie: String = ""
 
+    /** 最近一次带 Cookie 的请求被网易云判成未登录（code 301）：cookie 失效了，要重新登录。 */
+    @Volatile
+    var authFailed: Boolean = false
+
     /** 登录风控会看设备标识，安装后固定一个随机 UUID。 */
     @Volatile
     var deviceId: String = ""
@@ -620,6 +740,53 @@ object SearchApi {
     fun likedSongs(uid: String): List<Track> {
         val pid = likedPlaylistId(uid) ?: return emptyList()
         return playlist(pid, 2000).second
+    }
+
+    /** 关注的歌手列表（需要登录 Cookie）；跟网易云账号同一份。 */
+    fun followedArtists(limit: Int = 100, offset: Int = 0): List<ArtistItem> {
+        if (cookie.isBlank()) return emptyList()
+        val body = get("https://music.163.com/api/artist/sublist?offset=$offset&limit=$limit")
+        if (body == null) {
+            android.util.Log.i("SearchApi", "followedArtists: no body (限流或网络失败)")
+            return emptyList()
+        }
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
+        val arr = root.optJSONArray("data") ?: root.optJSONArray("artists")
+        if (arr == null) {
+            android.util.Log.i("SearchApi", "followedArtists body=${body.take(200)}")
+            return emptyList()
+        }
+        val out = ArrayList<ArtistItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val id = o.optLong("id").takeIf { it > 0L }?.toString() ?: o.optString("id")
+            if (id.isBlank()) continue
+            out.add(
+                ArtistItem(
+                    id = id,
+                    name = o.optString("name").ifBlank { "未知歌手" },
+                    avatarUrl = coverUrl(o.optString("picUrl").ifBlank { o.optString("img1v1Url") }, 200),
+                    albumSize = o.optInt("albumSize"),
+                    musicSize = o.optInt("musicSize"),
+                )
+            )
+        }
+        return out
+    }
+
+    /** 关注/取消关注歌手，同步到网易云账号；返回 null 表示成功，否则是失败描述。 */
+    fun setArtistFollow(artistId: String, follow: Boolean): String? {
+        if (cookie.isBlank()) return "未登录"
+        if (artistId.isBlank()) return "没有歌手 id"
+        val csrf = Regex("__csrf=([^;]+)").find(cookie)?.groupValues?.get(1).orEmpty()
+        val ids = URLEncoder.encode("[$artistId]", "UTF-8")
+        val (status, body, _) = postForm(
+            "https://music.163.com/api/artist/${if (follow) "sub" else "unsub"}",
+            "artistId=$artistId&artistIds=$ids&csrf_token=$csrf"
+        )
+        if (status in 200..299 && body != null && body.contains("\"code\":200")) return null
+        val failCode = body?.let { Regex("\"code\":(\\d+)").find(it)?.groupValues?.get(1) } ?: "网络"
+        return "码 $failCode"
     }
 
     /** 收藏/取消收藏同步到网易云；返回 null 表示成功，否则是失败描述。 */
@@ -741,13 +908,24 @@ object SearchApi {
     /** 我的每日推荐（需要登录 Cookie）。 */
     fun dailyRecommend(limit: Int = 30): List<Track> {
         if (cookie.isBlank()) return emptyList()
-        val body = get("https://music.163.com/api/v1/discovery/recommend/songs?limit=$limit") ?: return emptyList()
+        val body = get("https://music.163.com/api/v1/discovery/recommend/songs?limit=$limit")
+        if (body == null) {
+            android.util.Log.i("SearchApi", "dailyRecommend: no body (限流或网络失败)")
+            return emptyList()
+        }
         val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
-        val arr = root.optJSONArray("recommend") ?: return emptyList()
+        val arr = root.optJSONArray("recommend")
+        if (arr == null) {
+            android.util.Log.i("SearchApi", "dailyRecommend body=${body.take(200)}")
+            return emptyList()
+        }
         val out = ArrayList<Track>(arr.length())
         for (i in 0 until arr.length()) {
             val o = arr.optJSONObject(i) ?: continue
             toTrack(o)?.let { out.add(it) }
+        }
+        if (out.isEmpty()) {
+            android.util.Log.i("SearchApi", "dailyRecommend arrLen=${arr.length()} body=${body.take(200)}")
         }
         return out
     }
@@ -799,7 +977,10 @@ object SearchApi {
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             val bytes = stream?.let { BufferedInputStream(it).use { s -> s.readBytes() } } ?: return null
             if (code !in 200..299) return null
-            String(bytes, Charsets.UTF_8)
+            val text = String(bytes, Charsets.UTF_8)
+            // 301 = 网易云认为没登录：cookie 过期或被顶掉，界面要提示重新登录
+            if (text.contains("\"code\":301")) authFailed = true
+            text
         } catch (e: Exception) {
             null
         } finally {

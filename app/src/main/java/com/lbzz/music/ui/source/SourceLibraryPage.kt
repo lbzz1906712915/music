@@ -1,6 +1,7 @@
 package com.lbzz.music.ui.source
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,6 +23,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -36,7 +38,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.lbzz.guard.components.EmptyHint
@@ -45,9 +49,6 @@ import com.lbzz.guard.components.FathomButton
 import com.lbzz.guard.components.FathomButtonSize
 import com.lbzz.guard.components.FathomButtonTone
 import com.lbzz.guard.components.FathomCard
-import com.lbzz.guard.components.FathomChip
-import com.lbzz.guard.components.FathomChipShape
-import com.lbzz.guard.components.FathomChipTone
 import com.lbzz.guard.components.FathomColors
 import com.lbzz.guard.components.FathomGridSlot
 import com.lbzz.guard.components.FathomReorderGrid
@@ -111,8 +112,8 @@ fun SourceLibraryPage(state: AppState) {
                 modifier = Modifier.weight(1f)
             )
             FathomButton(
-                text = if (state.libraryRefreshing) "刷新中" else "刷新检测",
-                onClick = { scope.launch { state.refreshLibrary() } },
+                text = if (state.libraryRefreshing) "更新中" else "更新音源库",
+                onClick = { scope.launch { state.updateLibrary(announce = true) } },
                 size = FathomButtonSize.Small,
                 tone = FathomButtonTone.Transparent,
                 enabled = !state.libraryRefreshing
@@ -213,8 +214,48 @@ fun SourceLibraryPage(state: AppState) {
 
 /**
  * 分组折叠栏：标题行写「可用 N」，点一下展开或收起这一组。
- * 用组件库的 FathomCard + 箭头旋转，形状与已导入那条折叠栏保持一致。
+ *
+ * 故意不套卡片：折叠栏和下面的选项卡片都是可点的，套了卡就分不清哪个是分组、哪个是条目。
  */
+@Composable
+private fun FoldHeader(
+    label: String,
+    count: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .pressClick(pressedScale = 0.98f, onClick = onToggle)
+            .padding(horizontal = FathomSpace.xs, vertical = FathomSpace.sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.titleSmall,
+            color = FathomColors.FgSoft,
+            modifier = Modifier.weight(1f)
+        )
+        Text(
+            "$count",
+            style = MaterialTheme.typography.labelMedium,
+            color = FathomColors.Muted
+        )
+        Spacer(Modifier.width(FathomSpace.xs))
+        trailing?.invoke()
+        Icon(
+            Icons.Filled.KeyboardArrowDown,
+            if (expanded) "收起" else "展开",
+            Modifier
+                .size(FathomSpace.lg)
+                .rotate(if (expanded) 180f else 0f),
+            tint = FathomColors.Muted
+        )
+    }
+}
+
 @Composable
 private fun GroupFold(
     label: String,
@@ -222,37 +263,7 @@ private fun GroupFold(
     expanded: Boolean,
     onToggle: () -> Unit,
 ) {
-    FathomCard(onClick = onToggle) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = FathomSpace.lg, vertical = FathomSpace.sm + FathomSpace.xxs),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                label,
-                style = MaterialTheme.typography.titleSmall,
-                color = FathomColors.White,
-                modifier = Modifier.weight(1f)
-            )
-            FathomChip(
-                text = "$count",
-                tone = FathomChipTone.Neutral,
-                shape = FathomChipShape.Row,
-                padH = 6.dp,
-                padV = 0.dp
-            )
-            Spacer(Modifier.width(FathomSpace.xs))
-            Icon(
-                Icons.Filled.KeyboardArrowDown,
-                if (expanded) "收起" else "展开",
-                Modifier
-                    .size(FathomSpace.lg)
-                    .rotate(if (expanded) 180f else 0f),
-                tint = FathomColors.Muted
-            )
-        }
-    }
+    FoldHeader(label = label, count = count, expanded = expanded, onToggle = onToggle)
 }
 
 /**
@@ -269,30 +280,13 @@ private fun InstalledFold(
 ) {
     val installed = state.sources
     Column(Modifier.fillMaxWidth().animateContentSize()) {
-        // 标题行与下面三组折叠栏同形（同一张卡、同一种标题档位与箭头），
-        // 只是编辑态多一个「完成」按钮
-        FathomCard(onClick = onToggle) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = FathomSpace.lg, vertical = FathomSpace.sm + FathomSpace.xxs),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "已导入音源",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = FathomColors.White,
-                    modifier = Modifier.weight(1f)
-                )
-                FathomChip(
-                    text = "${installed.size}",
-                    tone = FathomChipTone.Neutral,
-                    shape = FathomChipShape.Row,
-                    padH = 6.dp,
-                    padV = 0.dp
-                )
-                Spacer(Modifier.width(FathomSpace.xs))
-                if (editing) {
+        FoldHeader(
+            label = "已导入音源",
+            count = installed.size,
+            expanded = expanded,
+            onToggle = onToggle,
+            trailing = if (editing) {
+                {
                     FathomButton(
                         text = "完成",
                         onClick = { onEditingChange(false) },
@@ -300,16 +294,10 @@ private fun InstalledFold(
                         tone = FathomButtonTone.Transparent
                     )
                 }
-                Icon(
-                    Icons.Filled.KeyboardArrowDown,
-                    if (expanded) "收起" else "展开",
-                    Modifier
-                        .size(FathomSpace.lg)
-                        .rotate(if (expanded) 180f else 0f),
-                    tint = FathomColors.Muted
-                )
-            }
-        }
+            } else {
+                null
+            },
+        )
 
         if (expanded) {
             if (installed.isEmpty()) {
@@ -342,7 +330,39 @@ private fun InstalledFold(
     }
 }
 
-/** 一条已导入音源：名称 + 实测胶囊 + 开关 + 移除，动作全贴右。 */
+/**
+ * 状态标签：一个小圆点加纯文字，不铺任何底色容器。
+ * 状态靠颜色和文字本身表达，页面上不再堆一排玻璃胶囊。
+ */
+@Composable
+private fun StatusLabel(
+    text: String,
+    color: Color,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier.then(if (onClick != null) Modifier.pressClick { onClick() } else Modifier),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(FathomSpace.sm)
+                .clip(CircleShape)
+                .background(color)
+        )
+        Spacer(Modifier.width(FathomSpace.xs))
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 一条已导入音源：名称 + 实测状态 + 开关 + 移除，动作全贴右。 */
 @Composable
 private fun InstalledCard(
     state: AppState,
@@ -367,20 +387,19 @@ private fun InstalledCard(
                 modifier = Modifier.weight(1f)
             )
             Spacer(Modifier.width(FathomSpace.sm))
-            FathomChip(
+            StatusLabel(
                 text = when {
                     source.testing -> "测试中"
                     source.testResult == true -> "可用"
                     source.testResult == false -> "失败"
                     else -> "测试"
                 },
-                tone = when {
-                    source.testing -> FathomChipTone.Neutral
-                    source.testResult == true -> FathomChipTone.Green
-                    source.testResult == false -> FathomChipTone.Red
-                    else -> FathomChipTone.Neutral
+                color = when {
+                    source.testing -> FathomColors.Muted
+                    source.testResult == true -> FathomColors.Green
+                    source.testResult == false -> FathomColors.Red
+                    else -> FathomColors.Muted
                 },
-                shape = FathomChipShape.Row,
                 onClick = if (actionsEnabled) {
                     { scope.launch { state.testSource(source.id) } }
                 } else {
@@ -436,13 +455,7 @@ private fun LibraryCard(
                 Spacer(Modifier.width(FathomSpace.sm))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (installed) {
-                        FathomChip(
-                            text = "已导入",
-                            tone = FathomChipTone.Green,
-                            shape = FathomChipShape.Row,
-                            padH = 6.dp,
-                            padV = 0.dp
-                        )
+                        StatusLabel(text = "已导入", color = FathomColors.Green)
                         Spacer(Modifier.width(FathomSpace.xs))
                         FathomButton(
                             text = "移除",
@@ -468,17 +481,14 @@ private fun LibraryCard(
 
             if (platforms.isNotEmpty()) {
                 FlowRow(
-                    Modifier.padding(top = FathomSpace.xxs),
-                    horizontalArrangement = Arrangement.spacedBy(FathomSpace.xxs),
-                    verticalArrangement = Arrangement.spacedBy(FathomSpace.xxs)
+                    Modifier.padding(top = FathomSpace.xs),
+                    horizontalArrangement = Arrangement.spacedBy(FathomSpace.md),
+                    verticalArrangement = Arrangement.spacedBy(FathomSpace.xs)
                 ) {
                     platforms.forEach { platform ->
-                        FathomChip(
+                        StatusLabel(
                             text = platform.name,
-                            tone = if (platform.ok) FathomChipTone.Green else FathomChipTone.Red,
-                            shape = FathomChipShape.Row,
-                            padH = 5.dp,
-                            padV = 0.dp
+                            color = if (platform.ok) FathomColors.Green else FathomColors.Red
                         )
                     }
                 }

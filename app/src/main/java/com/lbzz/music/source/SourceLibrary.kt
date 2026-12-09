@@ -7,14 +7,14 @@ import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 
 /**
- * 音源库：把 anhe-player 音源监测站的清单（assets/lx/catalog.json）落成 App 内的可浏览目录，
+ * 音源库：清单来自 GitHub 上 raclen/cf-anheplayer（监测站仓库）的 public/sources-status.json，
  * 用户点「导入」时才把 .js 拉到 filesDir/lx_sources/，导入后交给 [QuickJsEngine] 跑。
  *
- * 清单只描述「谁、什么版本、在哪些平台能拉到流」，脚本本体不内嵌——体积大且随时更新。
- * 刷新只覆盖检测结果（status / platforms / checkedAt），脚本地址沿用随包快照，
- * 因为线上 JSON 里没有下载路径，路径只在站点页面上才带。
+ * 脚本本体不内嵌——体积大且随时更新。整份清单按线上重写（不是只补检测结果）：
+ * 站点会下架旧音源、上架新音源，只补状态的话下架的 id 仍然留着，导入必然 404。
  */
 class SourceLibrary(private val context: Context) {
 
@@ -86,67 +86,42 @@ class SourceLibrary(private val context: Context) {
     }
 
     /**
-     * 拉一次线上监测结果并合并：只改 status / platforms / checkedAt / stats，
-     * 保留脚本地址与作者说明。合并结果落盘，下次冷启动直接读。
+     * 拉最新清单并整份重写落盘；失败返回 null，调用方保留旧快照。
+     *
+     * GitHub 原始文件优先（实测 2 秒，监测站同一份要 8 秒以上且常超时），站点只作兜底。
      */
-    fun refresh(catalog: Catalog): Catalog? {
-        val status = httpGet(STATUS_URL)?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return null
-        val arr = status.optJSONArray("sources") ?: return null
-        val byId = HashMap<String, JSONObject>()
-        for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { byId[it.optString("id")] = it }
-
-        val generatedAt = status.optString("generatedAt").ifBlank { catalog.generatedAt }
+    fun update(): Catalog? {
+        val text = httpGet(GITHUB_STATUS_URL) ?: httpGet(STATUS_URL) ?: return null
+        val root = runCatching { JSONObject(text) }.getOrNull() ?: return null
+        val arr = root.optJSONArray("sources") ?: return null
         val sources = JSONArray()
-        catalog.entries.forEach { entry ->
-            val live = byId[entry.id]
-            val platforms = JSONArray()
-            val plats = live?.optJSONArray("platforms")
-            if (plats != null) {
-                for (i in 0 until plats.length()) plats.optJSONObject(i)?.let { p ->
-                    platforms.put(JSONObject().apply {
-                        put("key", p.optString("key"))
-                        put("name", p.optString("name"))
-                        put("declared", p.optBoolean("declared"))
-                        put("ok", p.optBoolean("ok"))
-                        put("ms", p.optLong("ms"))
-                        put("error", p.optString("error").takeIf { it.isNotBlank() && it != "null" } ?: JSONObject.NULL)
-                    })
-                }
-            } else {
-                entry.platforms.forEach { p ->
-                    platforms.put(JSONObject().apply {
-                        put("key", p.key); put("name", p.name); put("declared", p.declared)
-                        put("ok", p.ok); put("ms", p.ms); put("error", p.error ?: JSONObject.NULL)
-                    })
-                }
-            }
-            val liveStats = live?.optJSONObject("stats")
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val url = downloadUrl(o) ?: continue
             sources.put(JSONObject().apply {
-                put("id", entry.id)
-                put("title", entry.title)
-                put("name", entry.name)
-                put("version", entry.version)
-                put("author", entry.author ?: JSONObject.NULL)
-                put("category", entry.category)
-                put("description", entry.description)
-                put("status", live?.optString("status").takeIf { !it.isNullOrBlank() } ?: entry.status)
-                put("checkedAt", live?.optString("checkedAt").takeIf { !it.isNullOrBlank() } ?: entry.checkedAt)
-                put("stats", JSONObject().apply {
-                    put("ok", liveStats?.optInt("ok") ?: platforms.let { a ->
-                        (0 until a.length()).count { a.optJSONObject(it)?.optBoolean("ok") == true }
-                    })
-                    put("tested", liveStats?.optInt("tested") ?: platforms.let { a ->
-                        (0 until a.length()).count { a.optJSONObject(it)?.optBoolean("declared") == true }
-                    })
-                })
-                put("url", entry.url)
+                put("id", o.optString("id"))
+                put("title", o.optString("title").ifBlank { o.optString("name") })
+                put("name", o.optString("name"))
+                put("version", o.optString("version"))
+                put("author", o.optString("author").takeIf { it.isNotBlank() && it != "null" } ?: JSONObject.NULL)
+                put("category", o.optString("category"))
+                put("description", o.optString("description"))
+                put("status", o.optString("status"))
+                put("checkedAt", o.optString("checkedAt").takeIf { it.isNotBlank() && it != "null" } ?: JSONObject.NULL)
+                put("stats", o.optJSONObject("stats") ?: JSONObject())
+                put("platforms", o.optJSONArray("platforms") ?: JSONArray())
+                put("url", url)
+                put("monitor", MONITOR_URL)
             })
         }
+        if (sources.length() == 0) return null
         val channels = JSONArray()
-        catalog.channels.forEach { ch -> channels.put(JSONObject().apply { put("key", ch.key); put("name", ch.name) }) }
+        DEFAULT_CHANNELS.forEach { ch ->
+            channels.put(JSONObject().apply { put("key", ch.key); put("name", ch.name) })
+        }
         val merged = JSONObject().apply {
-            put("generatedAt", generatedAt)
-            put("source", STATUS_URL)
+            put("generatedAt", root.optString("generatedAt"))
+            put("source", GITHUB_STATUS_URL)
             put("channels", channels)
             put("sources", sources)
         }
@@ -155,6 +130,18 @@ class SourceLibrary(private val context: Context) {
             catalogFile.writeText(merged.toString())
         }
         return parseCatalog(merged.toString())
+    }
+
+    /** 下载地址：远端音源用清单里的原始地址；仓内文件拼 GitHub 原始路径（中文名要转义）。 */
+    private fun downloadUrl(o: JSONObject): String? {
+        listOf("sourceUrl", "originUrl", "file").forEach { key ->
+            val raw = o.optString(key)
+            if (raw.startsWith("http")) return raw
+        }
+        val file = o.optString("file").takeIf { it.isNotBlank() } ?: return null
+        return GITHUB_SOURCE_BASE + file.split('/').joinToString("/") {
+            URLEncoder.encode(it, "UTF-8").replace("+", "%20")
+        }
     }
 
     private fun parseCatalog(root: JSONObject): Catalog {
@@ -228,11 +215,13 @@ class SourceLibrary(private val context: Context) {
     fun install(entry: Entry) {
         require(entry.url.isNotBlank()) { "没有下载地址" }
         dir.mkdirs()
-        val code = httpGet(entry.url) ?: error("下载失败，检查网络后重试")
-        // 站点的下载地址偶尔 404 回 HTML 页面；按体积和常见脚本标记挡掉，别把网页当脚本存下来
+        val code = httpGet(entry.url) ?: error("下载失败：地址可能已失效，先点右上角「更新音源库」")
+        // 下载地址偶尔 404 回 HTML 页面；按体积和常见脚本标记挡掉，别把网页当脚本存下来。
+        // 有的脚本（长青）不写 on(，改用 EVENT_NAMES 常量注册，两种都认。
         val looksLikeHtml = code.trimStart().startsWith("<")
-        if (looksLikeHtml || code.length < 200 || !code.contains("on(")) {
-            error("返回的不是音源脚本（可能是站点已下架）")
+        val looksLikeScript = code.contains("on(") || code.contains("EVENT_NAMES")
+        if (looksLikeHtml || code.length < 200 || !looksLikeScript) {
+            error("返回的不是音源脚本（可能已下架）")
         }
         scriptFile(entry.id).writeText(code)
         Log.d("SourceLibrary", "install ${entry.id} bytes=${code.length} url=${entry.url}")
@@ -324,6 +313,11 @@ class SourceLibrary(private val context: Context) {
     }
 
     companion object {
+        /** GitHub 上音源项目的清单与脚本根路径（raclen/cf-anheplayer）。 */
+        const val GITHUB_STATUS_URL =
+            "https://raw.githubusercontent.com/raclen/cf-anheplayer/HEAD/public/sources-status.json"
+        private const val GITHUB_SOURCE_BASE =
+            "https://raw.githubusercontent.com/raclen/cf-anheplayer/HEAD/sources/"
         const val STATUS_URL = "https://anhe-player.loc.cc/sources-status.json"
         const val MONITOR_URL = "https://anhe-player.loc.cc/sources/"
         private val DEFAULT_CHANNELS = listOf(

@@ -1,6 +1,7 @@
 package com.lbzz.music.data
 
 import android.content.Context
+import android.util.Log
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -101,7 +102,10 @@ class OfflineStore(context: Context) {
                 instanceFollowRedirects = true
                 setRequestProperty("User-Agent", ua)
             }
-            if (conn.responseCode !in 200..299) return false
+            if (conn.responseCode !in 200..299) {
+                Log.w("OfflineStore", "download $id http=${conn.responseCode} url=${url.take(60)}")
+                return false
+            }
             val total = conn.contentLengthLong
             var written = 0L
             part.outputStream().use { out ->
@@ -131,6 +135,7 @@ class OfflineStore(context: Context) {
             trim(keep = id)
             true
         } catch (e: Exception) {
+            Log.w("OfflineStore", "download $id failed: ${e.message}")
             part.delete()
             false
         } finally {

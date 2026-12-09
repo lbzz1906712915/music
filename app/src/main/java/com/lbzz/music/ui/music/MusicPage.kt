@@ -2,7 +2,6 @@ package com.lbzz.music.ui.music
 
 import com.lbzz.guard.components.FathomColors
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.background
@@ -30,6 +29,7 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -40,8 +40,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
@@ -59,6 +68,8 @@ import com.lbzz.guard.components.FathomInput
 import com.lbzz.guard.components.FathomButtonTone
 import com.lbzz.guard.components.FathomButtonSize
 import com.lbzz.guard.components.FathomButton
+import com.lbzz.guard.components.FathomGlass
+import com.lbzz.guard.components.FathomGlassSurface
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -66,43 +77,82 @@ import com.lbzz.music.data.AppState
 import com.lbzz.music.data.RankItem
 import com.lbzz.music.data.Track
 import com.lbzz.music.ui.CoverArt
+import com.lbzz.music.ui.common.BarsLoading
 import com.lbzz.music.ui.common.CoverImage
+import com.lbzz.music.ui.common.AvatarImage
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import com.lbzz.music.data.ArtistItem
 import com.lbzz.music.ui.common.HeatFlame
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.pressClick
-import com.lbzz.music.ui.common.scrollingEdgeFade
+import com.lbzz.guard.components.fathomScrollEdgeFade
 import androidx.compose.foundation.lazy.rememberLazyListState
-import com.lbzz.guard.components.FathomGlassSurface
 import com.lbzz.guard.components.FathomThemeMode
 import com.lbzz.guard.components.FathomThemeState
 import com.lbzz.music.ui.theme.AppColor
 
 @Composable
-fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> Unit) {
+fun MusicPage(
+    state: AppState,
+    onOpenSource: () -> Unit,
+    onOpenSettings: () -> Unit,
+    bottomInset: androidx.compose.ui.unit.Dp = 0.dp,
+) {
     LaunchedEffect(Unit) { state.loadRankings() }
     val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
     var searchTab by remember { mutableIntStateOf(0) }
+    // 搜索态 = 输入法升起来了，或者框里还有内容：
+    // 点一下搜索框、键盘弹出就收起标题栏把搜索框顶到页面上沿；
+    // 收起键盘时，框里没内容就退出搜索态回发现首页，有内容就留在搜索结果页。
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val searching = imeVisible || state.searchQuery.isNotBlank()
+    // 搜索这一块容器的统一底色（搜索框、结果页签共用）：
+    // 按主题反着来——浅色档铺浅白、深色档铺浅黑，两档都是半透，不盖成实心
+    val fieldFill = if (FathomThemeState.mode == FathomThemeMode.Light) {
+        FathomColors.Card.copy(alpha = 0.5f)
+    } else {
+        FathomColors.White.copy(alpha = 0.07f)
+    }
+    val headerHeight by animateDpAsState(
+        targetValue = if (searching) 0.dp else 48.dp,
+        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+        label = "headerHeight"
+    )
+    val headerAlpha by animateFloatAsState(
+        targetValue = if (searching) 0f else 1f,
+        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
+        label = "headerAlpha"
+    )
     Column(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        Row(
+        Box(
             Modifier
                 .fillMaxWidth()
-                .height(48.dp)
-                .padding(start = 16.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .height(headerHeight)
+                .clipToBounds()
         ) {
-            Text("聆", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FathomColors.White)
-            Spacer(Modifier.weight(1f))
-            Box(
+            Row(
                 Modifier
-                    .size(40.dp)
-                    .pressClick(onClick = onOpenSettings),
-                contentAlignment = Alignment.Center
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .padding(start = 16.dp, end = 8.dp)
+                    .graphicsLayer { alpha = headerAlpha },
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = FathomColors.White.copy(alpha = 0.62f))
+                Text("聆", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FathomColors.White)
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .pressClick(onClick = onOpenSettings),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = FathomColors.White.copy(alpha = 0.62f))
+                }
             }
         }
 
@@ -110,17 +160,21 @@ fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> U
             query = state.searchQuery,
             onQueryChange = { state.onQueryChange(it) },
             onSearch = { state.submitSearch() },
+            onClear = { state.cancelSearch() },
+            fill = fieldFill,
             modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 12.dp)
         )
 
         if (state.searchQuery.isBlank()) {
-            HomeFeed(state = state, isTablet = isTablet)
+            HomeFeed(state = state, isTablet = isTablet, bottomInset = bottomInset)
         } else {
             // 搜索：单曲 / 专辑 两个页签，结果直接顶到搜索框下面
+            // 页签跟搜索框用同一种半透底（不做玻璃），这一块容器口径一致
             FathomSegmented(
                 items = listOf("单曲", "专辑"),
                 selected = if (searchTab == 0) "单曲" else "专辑",
                 onSelect = { searchTab = if (it == "单曲") 0 else 1 },
+                track = fieldFill,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
             Spacer(Modifier.height(8.dp))
@@ -128,9 +182,9 @@ fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> U
                 if (searchTab == 1) state.ensureAlbums()
             }
             if (searchTab == 0) {
-                SongsResult(state, isTablet)
+                SongsResult(state, isTablet, bottomInset)
             } else {
-                AlbumsResult(state, isTablet)
+                AlbumsResult(state, isTablet, bottomInset)
             }
         }
     }
@@ -142,7 +196,13 @@ fun MusicPage(state: AppState, onOpenSource: () -> Unit, onOpenSettings: () -> U
  * 不再把手机的单列布局直接放大。
  */
 @Composable
-private fun HomeFeed(state: AppState, isTablet: Boolean) {
+private fun HomeFeed(state: AppState, isTablet: Boolean, bottomInset: androidx.compose.ui.unit.Dp) {
+    if (state.rankings.isEmpty() && state.rankingLoading) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            BarsLoading()
+        }
+        return
+    }
     val side = if (isTablet) 24.dp else 16.dp
     val gap = if (isTablet) 16.dp else 10.dp
     val screenWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
@@ -160,15 +220,18 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
     }
     val grouped = remember(state.rankings) { groupRankings(state.rankings) }
     val listState = rememberLazyListState()
+    // 登录态变了（登录/退出）就重拉关注歌手；没登录时列表清空
+    LaunchedEffect(state.loggedIn) { state.ensureFollowedArtists() }
     LazyColumn(
         // 榜单还能上下滚的时候边缘轻微渐隐；滚到头就恢复清晰。
         // 列表上边界必须自己裁死：滚动内容、玻璃卡片的底和阴影都不许越出这个矩形。
         Modifier
             .fillMaxSize()
             .clipToBounds()
-            .scrollingEdgeFade(listState),
+            .fathomScrollEdgeFade(listState),
         state = listState,
-        contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 28.dp)
+        // 底部留出播放条的位置：内容能一直滚到玻璃面板下面，被糊底压成雾
+        contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = bottomInset + 28.dp)
     ) {
         item {
             if (isTablet) {
@@ -183,6 +246,10 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
                     DailyCard(state = state)
                 }
             }
+        }
+        item {
+            // 关注的歌手：跟在每日推荐下面（登录后才有）
+            FollowedArtistsSection(state)
         }
         item {
             // 分组标题自带上下间距，这里只补卡片与首个标题之间的空隙
@@ -206,15 +273,20 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
                         }
                     }
                 } else {
+                    // 骨架跟真实布局一致：两栏两行
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        repeat(4) {
-                            Box(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .height(56.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(FathomColors.White.copy(alpha = 0.12f))
-                            )
+                        repeat(2) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                repeat(2) {
+                                    Box(
+                                        Modifier
+                                            .weight(1f)
+                                            .height(56.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(FathomColors.White.copy(alpha = 0.12f))
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -247,16 +319,28 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
         } else {
             grouped.forEach { (title, ranks) ->
                 item(key = "h-$title") { ChartSection(title) }
-                ranks.forEach { item ->
-                    item(key = "rank-${item.id}") {
-                        OfficialRankRow(
-                            id = item.id,
-                            name = item.name,
-                            note = item.note,
-                            flag = item.flag,
-                            onClick = { state.openRanking(item) }
-                        )
-                        Spacer(Modifier.height(10.dp))
+                // 手机上榜单两栏并排：一屏能看到一倍数量的榜
+                ranks.chunked(2).forEachIndexed { rowIndex, row ->
+                    item(key = "row-$title-$rowIndex") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            row.forEach { item ->
+                                OfficialRankRow(
+                                    id = item.id,
+                                    name = item.name,
+                                    note = item.note,
+                                    flag = item.flag,
+                                    onClick = { state.openRanking(item) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            // 奇数条时补一格空位，最后一行不会把单条拉成整行宽
+                            if (row.size == 1) Spacer(Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -266,8 +350,19 @@ private fun HomeFeed(state: AppState, isTablet: Boolean) {
 
 /** 单曲搜索结果：手机一行一首；平板两列并排，一屏多看一倍。 */
 @Composable
-private fun SongsResult(state: AppState, isTablet: Boolean) {
-    if (state.visibleTracks.isEmpty()) {
+private fun SongsResult(state: AppState, isTablet: Boolean, bottomInset: androidx.compose.ui.unit.Dp) {
+    if (state.searching) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(240.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BarsLoading()
+        }
+        return
+    }
+    if (state.visibleTracks.isEmpty() && state.searchedArtists.isEmpty()) {
         Box(
             Modifier
                 .fillMaxWidth()
@@ -282,11 +377,20 @@ private fun SongsResult(state: AppState, isTablet: Boolean) {
         }
         return
     }
+    val listState = rememberLazyListState()
     LazyColumn(
         Modifier
             .fillMaxWidth()
             .clipToBounds()
+            // 滚到玻璃播放条下面的内容淡成透明，再被面板糊一层
+            .fathomScrollEdgeFade(listState),
+        state = listState,
+        contentPadding = PaddingValues(bottom = bottomInset + 16.dp)
     ) {
+        item {
+            // 搜到歌手就把歌手放第一条，右侧直接关注
+            state.searchedArtists.firstOrNull()?.let { ArtistResultRow(state, it) }
+        }
         if (isTablet) {
             items(
                 items = state.visibleTracks.chunked(2),
@@ -301,6 +405,8 @@ private fun SongsResult(state: AppState, isTablet: Boolean) {
                             active = state.currentTrack?.id == track.id && state.playing,
                             onClick = { state.select(index) },
                             onPlayNext = { state.playNextTrack(track) },
+                            liked = track.id in state.likedIds,
+                            onToggleLike = { state.toggleLikeTrack(track) },
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -316,6 +422,8 @@ private fun SongsResult(state: AppState, isTablet: Boolean) {
                     active = state.currentTrack?.id == track.id && state.playing,
                     onClick = { state.select(index) },
                     onPlayNext = { state.playNextTrack(track) },
+                    liked = track.id in state.likedIds,
+                    onToggleLike = { state.toggleLikeTrack(track) },
                     modifier = Modifier.animateItem()
                 )
             }
@@ -332,9 +440,56 @@ private fun SongsResult(state: AppState, isTablet: Boolean) {
     }
 }
 
+/** 搜到的歌手：结果页第一条，右侧直接关注 / 取消关注（同步网易云账号）。 */
+@Composable
+private fun ArtistResultRow(state: AppState, artist: ArtistItem) {
+    val followed = state.followedArtists.any { it.id == artist.id }
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AvatarImage(artist.avatarUrl, 52.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                artist.name,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = FathomColors.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                if (artist.albumSize > 0) "歌手 · ${artist.albumSize} 张专辑" else "歌手",
+                style = MaterialTheme.typography.labelSmall,
+                color = FathomColors.White.copy(alpha = 0.4f)
+            )
+        }
+        FathomButton(
+            text = if (followed) "已关注" else "关注",
+            onClick = { state.toggleArtistFollow(artist) },
+            size = FathomButtonSize.Small,
+            tone = if (followed) FathomButtonTone.Outline else FathomButtonTone.Primary
+        )
+    }
+}
+
 /** 专辑搜索结果：手机一行一张；平板两列并排。 */
 @Composable
-private fun AlbumsResult(state: AppState, isTablet: Boolean) {
+private fun AlbumsResult(state: AppState, isTablet: Boolean, bottomInset: androidx.compose.ui.unit.Dp) {
+    if (state.albumsLoading) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(240.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            BarsLoading()
+        }
+        return
+    }
     if (state.albums.isEmpty()) {
         Box(
             Modifier
@@ -350,10 +505,14 @@ private fun AlbumsResult(state: AppState, isTablet: Boolean) {
         }
         return
     }
+    val listState = rememberLazyListState()
     LazyColumn(
         Modifier
             .fillMaxWidth()
             .clipToBounds()
+            .fathomScrollEdgeFade(listState),
+        state = listState,
+        contentPadding = PaddingValues(bottom = bottomInset + 16.dp)
     ) {
         if (isTablet) {
             items(
@@ -432,11 +591,14 @@ private fun SearchBar(
     query: String,
     onQueryChange: (String) -> Unit,
     onSearch: () -> Unit,
+    onClear: () -> Unit,
+    fill: Color,
     modifier: Modifier = Modifier,
 ) {
     // 搜索结果跟着 state 里的 query 走，这里只把它镜像成 TextFieldState；
     // 输入框的胶囊形、渐隐、限高都由组件库 FathomInput 负责，页面不再手拼 BasicTextField
     val field = rememberTextFieldState(query)
+    val focus = LocalFocusManager.current
     LaunchedEffect(query) {
         if (field.text.toString() != query) field.setTextAndPlaceCursorAtEnd(query)
     }
@@ -444,22 +606,30 @@ private fun SearchBar(
         snapshotFlow { field.text.toString() }.collect { if (it != query) onQueryChange(it) }
     }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        FathomInput(
-            state = field,
-            placeholder = "搜索歌曲、歌手",
-            maxLines = 1,
-            // 搜索框不做玻璃：方寸一方的小框叠雾只会像"框自己发亮"，
-            // 退回薄底：底色按主题反着来——浅色档铺浅白（Card 半透），
-            // 深色档铺浅黑（白 7% 压在深底上），两档都是半透，不盖成实心
-            glass = false,
-            fill = if (FathomThemeState.mode == FathomThemeMode.Light) {
-                FathomColors.Card.copy(alpha = 0.5f)
-            } else {
-                FathomColors.White.copy(alpha = 0.07f)
-            },
-            onImeSend = onSearch,
-            modifier = Modifier.weight(1f)
-        )
+        Box(Modifier.weight(1f)) {
+            FathomInput(
+                state = field,
+                placeholder = "搜索歌曲、歌手",
+                maxLines = 1,
+                // 搜索框不做玻璃：方寸一方的小框叠雾只会像"框自己发亮"，退回调用点给的半透薄底
+                glass = false,
+                fill = fill,
+                onImeSend = onSearch,
+                modifier = Modifier.fillMaxWidth()
+            )
+            // 有内容才出现：点它清空并退回搜索主页
+            if (query.isNotEmpty()) {
+                ClearFieldButton(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 6.dp),
+                    onClick = {
+                        focus.clearFocus()
+                        onClear()
+                    }
+                )
+            }
+        }
         if (query.isNotEmpty()) {
             Spacer(Modifier.width(FathomSpace.xs))
             FathomButton(
@@ -469,6 +639,32 @@ private fun SearchBar(
                 tone = FathomButtonTone.Transparent
             )
         }
+    }
+}
+
+/**
+ * 搜索框里的清空钮：一颗只糊不下雾的小玻璃圆钮，点了清空内容并退回搜索主页。
+ */
+@Composable
+private fun ClearFieldButton(modifier: Modifier = Modifier, onClick: () -> Unit) {
+    FathomGlassSurface(
+        modifier = modifier
+            .size(26.dp)
+            .pressClick(pressedScale = 0.88f, onClick = onClick),
+        shape = CircleShape,
+        blurRadius = FathomGlass.iconBlurRadius,
+        // 透明玻璃：只模糊、不下雾，底下的字不会被盖成白块
+        mistAlpha = 0f,
+        fallback = FathomColors.White.copy(alpha = 0.12f),
+    ) {
+        Icon(
+            Icons.Filled.Close,
+            contentDescription = "清空搜索",
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(14.dp),
+            tint = FathomColors.White.copy(alpha = 0.72f)
+        )
     }
 }
 
@@ -494,20 +690,14 @@ private fun PlayBadge(modifier: Modifier = Modifier, onClick: () -> Unit) {
 
 @Composable
 private fun LikedCard(state: AppState, modifier: Modifier = Modifier) {
-    // 歌单入口走组件库玻璃：压在封面光晕上，靠雾面和断光边成板。
-    // 列表里的卡片必须关掉原生 backdrop 模糊：它不是普通画布内容，列表的裁切和渐隐图层
-    // 管不住，上滑时那块糊底会跑到搜索框上面（组件库口径：列表卡片关 blur，省合成开销）。
-    FathomGlassSurface(
-        modifier = modifier
+    // 页面底是单色，玻璃的雾面和断光边看不出来：入口卡直接用 7% 白薄底（2026-12-09 用户定）。
+    Box(
+        modifier
             .fillMaxWidth()
             .height(96.dp)
-            .pressClick(pressedScale = 0.97f) { state.showLiked = true },
-        shape = RoundedCornerShape(14.dp),
-        blurBackground = false,
-        // 模糊关掉后底色走调用点自己的薄底，保持原来"透出封面一点色"的观感
-        fallback = FathomColors.White.copy(alpha = 0.07f),
-        // 雾跟其他卡片一条口径：不点名雾、不压浓度，交给组件库按主题走
-        // （浅色档白雾 0.24、深色/透明档黑雾 0.24），别拿面板那档薄雾让这张卡跟邻居不是一套材质
+            .clip(RoundedCornerShape(14.dp))
+            .background(FathomColors.White.copy(alpha = 0.07f))
+            .pressClick(pressedScale = 0.97f) { state.openLiked() }
     ) {
         Row(
             Modifier
@@ -515,11 +705,13 @@ private fun LikedCard(state: AppState, modifier: Modifier = Modifier) {
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // 左边这块大封面直接开播，不进抽屉（点它以外的地方才开抽屉）
             Box(
                 Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFFFF8A80), Color(0xFFD32F2F)))),
+                    .background(Brush.linearGradient(listOf(Color(0xFFFF8A80), Color(0xFFD32F2F))))
+                    .pressClick(pressedScale = 0.94f) { state.playLiked() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(Icons.Filled.Favorite, null, Modifier.size(26.dp), tint = Color.White)
@@ -535,12 +727,7 @@ private fun LikedCard(state: AppState, modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 5.dp, bottom = 5.dp),
-                    onClick = {
-                        val list = state.likedTracks
-                        if (list.isNotEmpty()) {
-                            state.playList(list, "收藏音乐")
-                        }
-                    }
+                    onClick = { state.playLiked() }
                 )
             }
             Spacer(Modifier.width(14.dp))
@@ -570,6 +757,8 @@ private fun TrackRow(
     active: Boolean,
     onClick: () -> Unit,
     onPlayNext: () -> Unit = {},
+    liked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Row(
@@ -607,7 +796,11 @@ private fun TrackRow(
             HeatFlame(track.popularity)
             Spacer(Modifier.width(8.dp))
         }
-        TrackMenuButton(onInsertNext = onPlayNext)
+        TrackMenuButton(
+            onInsertNext = onPlayNext,
+            liked = liked,
+            onToggleLike = onToggleLike,
+        )
     }
 }
 
@@ -641,39 +834,107 @@ private fun ChartTile(item: RankItem, size: androidx.compose.ui.unit.Dp, onClick
             }
         }
         Spacer(Modifier.height(8.dp))
-        Text(
-            item.name,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            color = FathomColors.White,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Spacer(Modifier.height(2.dp))
-        Text(
-            item.note,
-            style = MaterialTheme.typography.labelSmall,
-            color = FathomColors.White.copy(alpha = 0.42f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        // 更新频率压到最短，直接跟在榜名后面：「每周四更新」→「周四」
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(
+                item.name,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = FathomColors.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false)
+            )
+            val shortNote = shortRankNote(item.note)
+            if (shortNote.isNotBlank()) {
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    shortNote,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FathomColors.White.copy(alpha = 0.42f),
+                    maxLines = 1
+                )
+            }
+        }
     }
 }
 
 
+/**
+ * 关注的歌手：横向一排头像，跟网易云账号同一份。
+ * 点一下搜他的歌；长按取消关注（同步回网易云，成功才从列表里拿掉）。
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun FollowedArtistsSection(state: AppState) {
+    val artists = state.followedArtists
+    // 没登录时也留一块：让人知道这里同步的是什么、为什么是空的，点一下就去登录
+    Column(Modifier.fillMaxWidth().padding(top = 20.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "关注的歌手",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = FathomColors.White
+            )
+        }
+        Spacer(Modifier.height(12.dp))
+        if (artists.isEmpty()) {
+            // 三种空态分开说：没登录 / 正在拉 / 拉回来是空的或失败了
+            val hint = when {
+                state.loginExpired -> "网易云登录已失效，点这里重新登录"
+                !state.loggedIn -> "登录网易云后，这里同步你关注的歌手"
+                state.artistsLoading -> "正在同步你关注的歌手…"
+                state.artistsError != null -> "${state.artistsError}，点这里重试"
+                else -> "还没有关注歌手，搜索歌手后点右边的「关注」"
+            }
+            Text(
+                hint,
+                style = MaterialTheme.typography.labelSmall,
+                color = FathomColors.White.copy(alpha = 0.42f),
+                modifier = Modifier.pressClick {
+                    if (state.loginExpired || !state.loggedIn) state.openSettings() else state.reloadFollowedArtists()
+                }
+            )
+            return@Column
+        }
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(artists, key = { it.id }) { artist ->
+                Column(
+                    Modifier
+                        .width(68.dp)
+                        .combinedClickable(
+                            onClick = { state.searchArtist(artist.name) },
+                            onLongClick = { state.toggleArtistFollow(artist) },
+                        ),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AvatarImage(artist.avatarUrl, 64.dp)
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        artist.name,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FathomColors.White.copy(alpha = 0.82f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
 /** 每日推荐入口卡。 */
 @Composable
 private fun DailyCard(state: AppState, modifier: Modifier = Modifier) {
-    // 同上：列表卡片不挂原生 backdrop 模糊，否则滚动时糊底会溢出列表上边界
-    FathomGlassSurface(
-        modifier = modifier
+    // 同「收藏音乐」：页面底单色，玻璃看不出来，用 7% 白薄底。
+    Box(
+        modifier
             .fillMaxWidth()
             .height(96.dp)
-            .pressClick(pressedScale = 0.97f) { state.openDaily() },
-        shape = RoundedCornerShape(14.dp),
-        blurBackground = false,
-        fallback = FathomColors.White.copy(alpha = 0.07f),
-        // 同「我喜欢的」：雾交回组件库按主题取，跟榜单单据一套材质
+            .clip(RoundedCornerShape(14.dp))
+            .background(FathomColors.White.copy(alpha = 0.07f))
+            .pressClick(pressedScale = 0.97f) { state.openDaily() }
     ) {
         Row(
             Modifier
@@ -681,11 +942,13 @@ private fun DailyCard(state: AppState, modifier: Modifier = Modifier) {
                 .padding(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            // 左边这块大封面直接开播，不进抽屉（点它以外的地方才开抽屉）
             Box(
                 Modifier
                     .size(72.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Brush.linearGradient(listOf(Color(0xFF8E6CEF), Color(0xFF3F51B5)))),
+                    .background(Brush.linearGradient(listOf(Color(0xFF8E6CEF), Color(0xFF3F51B5))))
+                    .pressClick(pressedScale = 0.94f) { state.playDaily() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
@@ -698,14 +961,7 @@ private fun DailyCard(state: AppState, modifier: Modifier = Modifier) {
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 4.dp, bottom = 4.dp),
-                    onClick = {
-                        val list = state.dailyTracks
-                        if (list.isEmpty()) {
-                            state.openDaily()
-                        } else {
-                            state.playList(list, "今日推荐")
-                        }
-                    }
+                    onClick = { state.playDaily() }
                 )
             }
             Spacer(Modifier.width(14.dp))
@@ -715,7 +971,12 @@ private fun DailyCard(state: AppState, modifier: Modifier = Modifier) {
                 Text(
                     when {
                         state.dailyLoading -> "正在按你的口味生成…"
-                        state.dailyTracks.isEmpty() -> "每天更新一次"
+                        // 没拿到就直说原因，别让人猜是不是没数据
+                        state.dailyTracks.isEmpty() -> when {
+                            state.loginExpired -> "网易云登录已失效，重新登录后才有每日推荐"
+                            state.dailyError != null -> state.dailyError!!
+                            else -> "每天更新一次"
+                        }
                         else -> "${state.dailyTracks.size} 首 · 每天更新"
                     },
                     style = MaterialTheme.typography.bodySmall,

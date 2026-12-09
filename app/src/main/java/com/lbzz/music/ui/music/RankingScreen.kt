@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -30,8 +31,10 @@ import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.CoverArt
+import com.lbzz.music.ui.common.BarsLoading
 import com.lbzz.music.ui.common.CoverImage
 import com.lbzz.music.ui.common.TrackMenuButton
+import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
 
 /** 榜单详情：网易云官方榜单整张拉下来，点哪首播哪首。 */
@@ -70,14 +73,19 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
 
         if (state.rankLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("正在拉取榜单…", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
+                BarsLoading()
             }
         } else if (state.rankTracks.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("榜单为空，检查网络后重进", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
             }
         } else {
-            LazyColumn(Modifier.fillMaxSize()) {
+            // 跟播放列表同一口径：内容滚出上/下边缘那一侧渐隐，不硬切在面板边上
+            val listState = rememberLazyListState()
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize().fathomScrollEdgeFade(listState)
+            ) {
                 itemsIndexed(state.rankTracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
                     Row(
                         Modifier
@@ -112,7 +120,11 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        TrackMenuButton(onInsertNext = { state.playNextTrack(track) })
+                        TrackMenuButton(
+                            onInsertNext = { state.playNextTrack(track) },
+                            liked = track.id in state.likedIds,
+                            onToggleLike = { state.toggleLikeTrack(track) },
+                        )
                     }
                 }
             }

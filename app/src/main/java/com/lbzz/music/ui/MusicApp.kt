@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
@@ -52,7 +53,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import com.lbzz.music.ui.common.AvatarImage
-import com.lbzz.music.ui.common.GlassBottomSheet
+import com.lbzz.music.ui.common.BarsLoading
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.CoverAuraBackground
 import com.lbzz.music.ui.common.PaletteBackground
@@ -120,8 +121,11 @@ import com.lbzz.guard.components.FathomChip
 import com.lbzz.guard.components.FathomCard
 import com.lbzz.guard.components.FathomRadius
 import com.lbzz.guard.components.FathomGlass
+import com.lbzz.guard.components.FathomGlassHost
+import com.lbzz.guard.components.FathomBottomDrawer
 import com.lbzz.guard.components.FathomGlassMist
 import com.lbzz.guard.components.FathomGlassSurface
+import com.lbzz.guard.components.FathomRim
 import com.lbzz.guard.components.FathomThemeState
 import com.lbzz.guard.components.FathomThemeMode
 import com.lbzz.guard.components.FathomSwitchRow
@@ -139,6 +143,7 @@ import com.lbzz.music.ui.theme.AppThemeChoice
 import com.lbzz.music.update.UpdateCenter
 import com.lbzz.music.update.UpdateState
 import com.lbzz.music.ui.common.pressClick
+import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -246,6 +251,8 @@ fun MusicApp(openRequest: Int = 0) {
                 // 迷你播放条不再借 Scaffold 的底栏（组件库里没有 Scaffold）：
                 // 整层就是一个 Box，播放条浮在底部，页面按实测高度自己留出等高的空隙。
                 var miniBarHeight by remember { mutableIntStateOf(0) }
+                // 没有播放时播放条不存在，页面底部不留空
+                SideEffect { if (state.currentTrack == null) miniBarHeight = 0 }
                 val miniBarGap = with(androidx.compose.ui.platform.LocalDensity.current) {
                     miniBarHeight.toDp()
                 }
@@ -272,15 +279,14 @@ fun MusicApp(openRequest: Int = 0) {
                                     isActive = settledPage == 0
                                 )
                             }
-                            else -> Box(
-                                Modifier
-                                    .fillMaxSize()
-                                    .padding(bottom = miniBarGap)
-                            ) {
+                            else -> Box(Modifier.fillMaxSize()) {
                                 MusicPage(
                                     state = state,
                                     onOpenSource = { scope.launch { pagerState.animateScrollToPage(0) } },
-                                    onOpenSettings = { state.openSettings() }
+                                    onOpenSettings = { state.openSettings() },
+                                    // 播放条改成玻璃后页面不再整体抬高：列表一直铺到屏幕底，
+                                    // 由列表自己留出等高空隙，内容才会滚到玻璃下面被糊住。
+                                    bottomInset = miniBarGap
                                 )
                             }
                         }
@@ -292,7 +298,6 @@ fun MusicApp(openRequest: Int = 0) {
                         Column(
                             Modifier
                                 .align(Alignment.BottomCenter)
-                                .navigationBarsPadding()
                                 .onSizeChanged { miniBarHeight = it.height }
                                 .graphicsLayer {
                                     val f = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
@@ -335,10 +340,31 @@ private fun SystemBarTint(state: AppState, pagerState: PagerState) {
  * 根层浮层：播放列表、设置抽屉、登录、崩溃报告、吐司。
  * 单独成组件，这些状态变化时只重组这一块，不会带着两个页面和背景一起重组。
  */
+/**
+ * 聆的抽屉口径（参数只有这一处）：55% 高、封面光晕底（整块白雾 + 40dp 模糊）、
+ * 平板半宽居中、整屏压暗 12%、面板吃手势。抽屉本体走组件库 FathomBottomDrawer。
+ */
+@Composable
+private fun MusicSheet(visible: Boolean, onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val isTablet = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    FathomBottomDrawer(
+        visible = visible,
+        onDismiss = onDismiss,
+        heightFraction = 0.55f,
+        host = FathomGlassHost.Aura,
+        blurRadius = FathomGlass.auraSheetBlurRadius,
+        widthFraction = if (isTablet) 0.5f else null,
+        scrimAlpha = 0.12f,
+        edgeShadow = false,
+        blockGestures = true,
+        content = content,
+    )
+}
+
 @Composable
 private fun BoxScope.AppOverlays(state: AppState) {
     // 播放列表挂在根层：播放页、发现页（迷你条）点开都是同一个抽屉
-    GlassBottomSheet(
+    MusicSheet(
         visible = state.showQueue,
         onDismiss = { state.closeQueue() }
     ) {
@@ -346,7 +372,7 @@ private fun BoxScope.AppOverlays(state: AppState) {
     }
 
     // 所有抽屉同一高度：面板高度只有 55% 一档，不按内容多寡分档。
-    GlassBottomSheet(
+    MusicSheet(
         visible = state.showSettings,
         onDismiss = { state.closeSettings() }
     ) {
@@ -358,42 +384,42 @@ private fun BoxScope.AppOverlays(state: AppState) {
 
     // 评论、榜单、日推、歌单、每日推荐、我的喜欢：全部是玻璃面板，
     // 统一在 AppOverlays 里画在内容层之后，这样玻璃压在页面画面上，而不是压在自身上。
-    GlassBottomSheet(
+    MusicSheet(
         visible = state.showComments,
         onDismiss = { state.closeComments() }
     ) {
         CommentsSheet(state)
     }
 
-    GlassBottomSheet(
+    MusicSheet(
         visible = state.showRanking,
         onDismiss = { state.closeRanking() }
     ) {
         RankingScreen(state = state, onClose = { state.closeRanking() })
     }
 
-    GlassBottomSheet(
+    MusicSheet(
         visible = state.showDaily,
         onDismiss = { state.closeDaily() }
     ) {
         DailyScreen(state = state, onClose = { state.closeDaily() })
     }
 
-    GlassBottomSheet(
+    MusicSheet(
         visible = state.showCharts,
         onDismiss = { state.closeCharts() }
     ) {
         ChartsScreen(state = state, onClose = { state.closeCharts() })
     }
 
-    GlassBottomSheet(
+    MusicSheet(
         visible = state.showAlbum,
         onDismiss = { state.closeAlbum() }
     ) {
         AlbumScreen(state = state, onClose = { state.closeAlbum() })
     }
 
-    GlassBottomSheet(
+    MusicSheet(
         visible = state.showLiked,
         onDismiss = { state.showLiked = false }
     ) {
@@ -410,18 +436,18 @@ private fun BoxScope.AppOverlays(state: AppState) {
     if (state.showLibrary) {
         // 整页也是一块玻璃：系统原生 backdrop 把下面的播放页/发现页糊掉，
         // 页面自己不铺实心底，卡片再在这层玻璃上叠自己的薄玻璃。
-        // 整页也点名白雾：下面压着的是播放页/发现页的深色画面，黑雾会糊成一块黑
-        // （跟抽屉同一条口径：大面板不吃 Auto）。浓度比抽屉更淡——这层面积最大。
+        // 底面是封面光晕的深色画面：按宿主口径走（Aura：整块白雾 + 40dp 模糊），
+        // 浓度由组件库按宿主算，页面不写死雾色。
         FathomGlassSurface(
             modifier = Modifier.fillMaxSize(),
             shape = RectangleShape,
-            blurRadius = 40.dp,
-            mist = FathomGlassMist.White,
-            mistAlpha = if (FathomThemeState.mode == FathomThemeMode.Light) {
-                FathomGlass.defaultMistAlpha(FathomGlassMist.White)
-            } else {
-                0.10f
-            },
+            // 整页玻璃要压住底下的封面光晕：组件库 40dp 那档是给半屏抽屉的，整屏面积下
+            // 底下的色块还是一团团亮光，字压不住（用户 2026-12-09 报「背景的光透进来，看不清」）。
+            // 模糊加到 90dp，再叠一层深色压底把光晕压退，白字才站得住。
+            blurRadius = 90.dp,
+            host = FathomGlassHost.Aura,
+            tint = FathomColors.PanelDark,
+            tintAlpha = 0.3f,
             // 整页也是玻璃背板：音源库里的卡片、按钮跟着切玻璃
             panel = true,
         ) {
@@ -465,127 +491,132 @@ private fun BoxScope.AppOverlays(state: AppState) {
     )
 }
 
+/**
+ * 播放底栏：通栏贴底，玻璃一直铺进导航栏区域，只在上沿留一道朝正文的断光。
+ * 上沿一条细进度线；整条左右滑换歌；点一下进播放页。
+ */
 @Composable
 private fun MiniPlayer(state: AppState, onOpen: () -> Unit) {
-    // 只读歌名/封面这类换歌才变的状态；进度在绘制阶段单独读，见下方进度条
+    // 只读歌名/封面这类换歌才变的状态；进度在绘制阶段单独读，见下方进度线
     val track = state.current
-    // 只在发现/搜索页出现（播放页那侧 alpha 归零），底下就一块单色页面底，
-    // 没有可透的画面，做玻璃只是白烧一次模糊——这里直接用实心卡面（2026-11-23 用户定）。
-    Box(
+    FathomGlassSurface(
         modifier = Modifier
-            .padding(horizontal = 20.dp)
-            .padding(bottom = 10.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(FathomRadius.pill))
-            .background(FathomColors.Card)
             .clickable(onClick = onOpen),
+        // 通栏直角：上沿的进度线要一路顶到屏幕两边，圆角会让线的两头悬空
+        shape = androidx.compose.ui.graphics.RectangleShape,
+        host = FathomGlassHost.Aura,
+        // 贴屏幕的三边不描线，描了就成了给屏幕加内框
+        rim = FathomRim(top = true, right = false, bottom = false, left = false),
     ) {
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val swipeThreshold = with(density) { 48.dp.toPx() }
-        val swipe = remember { androidx.compose.animation.core.Animatable(0f) }
-        val swipeScope = rememberCoroutineScope()
-        var rowWidth by remember { mutableFloatStateOf(1f) }
-        Row(
+        Column(
             Modifier
                 .fillMaxWidth()
-                .height(64.dp)
-                .onSizeChanged { rowWidth = it.width.toFloat().coerceAtLeast(1f) }
-                .graphicsLayer {
-                    translationX = swipe.value
-                    alpha = 1f - (kotlin.math.abs(swipe.value) / rowWidth) * 0.4f
-                }
-                .pointerInput(Unit) {
-                    detectHorizontalDragGestures(
-                        onHorizontalDrag = { _, amount ->
-                            swipeScope.launch { swipe.snapTo(swipe.value + amount * 0.9f) }
-                        },
-                        onDragEnd = {
-                            val moved = swipe.value
-                            val out = if (moved < 0f) -rowWidth else rowWidth
-                            if (kotlin.math.abs(moved) >= swipeThreshold) {
-                                swipeScope.launch {
-                                    // 先顺着手指滑出去，换歌后再从另一侧滑回来
-                                    swipe.animateTo(out, androidx.compose.animation.core.tween(130))
-                                    if (out < 0f) state.playNext() else state.playPrev()
-                                    swipe.snapTo(-out)
-                                    swipe.animateTo(0f, androidx.compose.animation.core.tween(170))
-                                }
-                            } else {
-                                swipeScope.launch {
-                                    swipe.animateTo(
-                                        0f,
-                                        androidx.compose.animation.core.spring(
-                                            dampingRatio = 0.72f,
-                                            stiffness = 520f
+                .navigationBarsPadding()
+        ) {
+            // 进度线只在绘制阶段读位置：每 500ms 的进度更新只重画这一根线，不重组整条底栏。
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .drawBehind {
+                        val total = state.durationMs
+                        val fraction = if (total > 0) (state.positionMs.toFloat() / total).coerceIn(0f, 1f) else 0f
+                        drawRect(AppColor.Accent, size = Size(size.width * fraction, size.height))
+                    }
+            )
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            val swipeThreshold = with(density) { 48.dp.toPx() }
+            val swipe = remember { androidx.compose.animation.core.Animatable(0f) }
+            val swipeScope = rememberCoroutineScope()
+            var rowWidth by remember { mutableFloatStateOf(1f) }
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(68.dp)
+                    .onSizeChanged { rowWidth = it.width.toFloat().coerceAtLeast(1f) }
+                    .graphicsLayer {
+                        translationX = swipe.value
+                        alpha = 1f - (kotlin.math.abs(swipe.value) / rowWidth) * 0.4f
+                    }
+                    .pointerInput(Unit) {
+                        detectHorizontalDragGestures(
+                            onHorizontalDrag = { _, amount ->
+                                swipeScope.launch { swipe.snapTo(swipe.value + amount * 0.9f) }
+                            },
+                            onDragEnd = {
+                                val moved = swipe.value
+                                val out = if (moved < 0f) -rowWidth else rowWidth
+                                if (kotlin.math.abs(moved) >= swipeThreshold) {
+                                    swipeScope.launch {
+                                        // 先顺着手指滑出去，换歌后再从另一侧滑回来
+                                        swipe.animateTo(out, androidx.compose.animation.core.tween(130))
+                                        if (out < 0f) state.playNext() else state.playPrev()
+                                        swipe.snapTo(-out)
+                                        swipe.animateTo(0f, androidx.compose.animation.core.tween(170))
+                                    }
+                                } else {
+                                    swipeScope.launch {
+                                        swipe.animateTo(
+                                            0f,
+                                            androidx.compose.animation.core.spring(
+                                                dampingRatio = 0.72f,
+                                                stiffness = 520f
+                                            )
                                         )
-                                    )
+                                    }
                                 }
-                            }
-                        },
-                        onDragCancel = { swipeScope.launch { swipe.animateTo(0f) } }
+                            },
+                            onDragCancel = { swipeScope.launch { swipe.animateTo(0f) } }
+                        )
+                    }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                CoverArt(track, 44.dp, 10.dp)
+                Spacer(Modifier.width(12.dp))
+                Column(
+                    Modifier.weight(1f)
+                ) {
+                    Text(
+                        track.title,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Medium,
+                        color = FathomColors.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        track.artist,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FathomColors.White.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-                .padding(horizontal = 18.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            CoverArt(track, 40.dp, 8.dp)
-            Spacer(Modifier.width(10.dp))
-            Column(
-                Modifier.weight(1f)
-            ) {
-                Text(
-                    track.title,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Medium,
-                    color = FathomColors.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    track.artist,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = FathomColors.White.copy(alpha = 0.6f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .pressClick { state.togglePlay() },
-                contentAlignment = Alignment.Center
-            ) {
-                PlayPauseGlyph(state.playing, Modifier.size(24.dp), FathomColors.White)
-            }
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .pressClick { state.openQueue() },
-                contentAlignment = Alignment.Center
-            ) {
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(com.lbzz.music.R.drawable.ic_flat_queue),
-                    contentDescription = "播放列表",
-                    modifier = Modifier.size(21.dp),
-                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(FathomColors.White)
-                )
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .pressClick { state.togglePlay() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    PlayPauseGlyph(state.playing, Modifier.size(24.dp), FathomColors.White)
+                }
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .pressClick { state.openQueue() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    androidx.compose.foundation.Image(
+                        painter = androidx.compose.ui.res.painterResource(com.lbzz.music.R.drawable.ic_flat_queue),
+                        contentDescription = "播放列表",
+                        modifier = Modifier.size(21.dp),
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(FathomColors.White)
+                    )
+                }
             }
         }
-        // 进度条只在绘制阶段读位置：每 500ms 的进度更新只重画这一根线，不重组整条迷你播放器。
-        // 用 align 叠在卡片底部，不参与布局，所以上面那行控件始终是垂直居中的。
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .padding(bottom = 4.dp)
-                .height(2.dp)
-                .drawBehind {
-                    val total = state.durationMs
-                    val fraction = if (total > 0) (state.positionMs.toFloat() / total).coerceIn(0f, 1f) else 0f
-                    drawRect(AppColor.Accent, size = Size(size.width * fraction, size.height))
-                }
-        )
     }
 }
 
@@ -632,7 +663,16 @@ private fun LikedSheetContent(state: AppState) {
                 }
             )
         }
-        if (liked.isEmpty()) {
+        if (state.likedLoading) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(240.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BarsLoading()
+            }
+        } else if (liked.isEmpty()) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -642,7 +682,12 @@ private fun LikedSheetContent(state: AppState) {
                 Text("还没有收藏歌曲", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
             }
         } else {
-            LazyColumn(Modifier.fillMaxWidth()) {
+            // 跟播放列表同一口径：内容滚出上/下边缘那一侧渐隐，不硬切在面板边上
+            val listState = rememberLazyListState()
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxWidth().fathomScrollEdgeFade(listState)
+            ) {
                 items(liked, key = { it.id }, contentType = { "track" }) { track ->
                     Row(
                         Modifier
@@ -763,7 +808,6 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
         Column(
             Modifier
                 .fillMaxSize()
-                .navigationBarsPadding()
         ) {
             // 只有标题固定，其余跟着列表一起滚
             Row(
@@ -1276,6 +1320,9 @@ private fun LoginDialog(state: AppState) {
 @Composable
 private fun WebLoginView(state: AppState) {
     LaunchedEffect(Unit) {
+        // 进登录页之前先把 WebView 里残留的网易云 cookie 清掉，
+        // 否则上一个账号的 MUSIC_U 还在，一进来就被当成"已登录"抓走
+        state.clearWebLoginCookies()
         while (true) {
             delay(1_200)
             if (state.adoptWebCookie()) break
@@ -1294,6 +1341,8 @@ private fun WebLoginView(state: AppState) {
                     "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 " +
                         "(KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36"
                 webViewClient = WebViewClient()
+                // 页面加载前再清一次：残留 cookie 会让官方登录页直接跳过登录
+                state.clearWebLoginCookies()
                 loadUrl("https://music.163.com/login")
             }
         }

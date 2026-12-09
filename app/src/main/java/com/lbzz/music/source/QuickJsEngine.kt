@@ -106,6 +106,11 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
     /** 这家脚本能不能解析了：init 已经回过 inited。 */
     override fun isInited(scriptId: String): Boolean = runtimes[scriptId]?.inited == true
 
+    /** 每家脚本最近一次解析失败的原因：脚本自己报的错，或外层等超时记的 "TIMEOUT"。 */
+    private val lastFail = Collections.synchronizedMap(mutableMapOf<String, String>())
+
+    override fun lastFailure(scriptId: String): String? = lastFail[scriptId]
+
     private val shim: String by lazy {
         runCatching {
             context.assets.open("lx/quickjs.js").bufferedReader().use { it.readText() }
@@ -191,6 +196,8 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
             withTimeoutOrNull(budgetMs) { deferred.await() }
         } finally {
             rt.pending.remove(reqId)
+            // 外层等不到回话：记成超时，调用方据此知道是网络/脚本卡住，不是这家没有这首歌
+            if (!deferred.isCompleted) lastFail[scriptId] = "TIMEOUT"
         }
     }
 
@@ -338,6 +345,11 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
                     } else {
                         Log.i(TAG, "resolve $id failed: ${obj.optString("error")}")
                         null
+                    }
+                    if (url != null) {
+                        lastFail.remove(id)
+                    } else {
+                        lastFail[id] = obj.optString("error").ifBlank { "UNKNOWN" }
                     }
                     rt.pending[obj.optLong("reqId")]?.complete(url)
                 }

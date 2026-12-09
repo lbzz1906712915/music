@@ -29,6 +29,10 @@ object AppColor {
     val Accent = Color(0xFFEC4141)
     val Ok = Color(0xFF1F9E76)
     val Warn = Color(0xFFF08C00)
+
+    /** 图标那三根渐变竖条的两端颜色（ic_launcher_foreground.xml），加载动画按它取色。 */
+    val BarStart = Color(0xFF8B6BFF)
+    val BarEnd = Color(0xFF22C7D6)
 }
 
 /**

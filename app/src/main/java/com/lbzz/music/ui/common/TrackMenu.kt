@@ -22,14 +22,18 @@ import com.lbzz.guard.components.FathomMenuSide
 import com.lbzz.guard.components.FathomMenuItem
 
 /**
- * 歌曲行右侧的竖排三点菜单：点一下在按钮边上弹出紧凑小菜单，目前只有「插入播放」。
+ * 歌曲行右侧的竖排三点菜单：点一下在按钮边上弹出紧凑小菜单。
  *
  * 浮层本身走组件库的 [FathomMenu]（行高、宽度、进出场、越界夹回都在里面），
- * 这里只留触发钮与一条菜单项；别处再要文字菜单直接调 FathomMenu，不要再手搭 Popup。
+ * 这里只留触发钮与菜单项；别处再要文字菜单直接调 FathomMenu，不要再手搭 Popup。
+ *
+ * 菜单**不糊周围**：它只是小小一条，糊掉一整片会让用户看不清自己正在操作哪一行。
  */
 @Composable
 fun TrackMenuButton(
     onInsertNext: () -> Unit,
+    liked: Boolean = false,
+    onToggleLike: (() -> Unit)? = null,
     tint: Color = Color.White.copy(alpha = 0.4f),
     modifier: Modifier = Modifier,
 ) {
@@ -37,15 +41,25 @@ fun TrackMenuButton(
     FathomMenu(
         open = menuOpen,
         onDismiss = { menuOpen = false },
-        items = listOf(
+        items = listOfNotNull(
+            onToggleLike?.let { toggle ->
+                FathomMenuItem(
+                    label = if (liked) "已收藏" else "收藏",
+                    selected = liked,
+                ) {
+                    menuOpen = false
+                    toggle()
+                }
+            },
             FathomMenuItem("插入播放") {
                 menuOpen = false
                 onInsertNext()
-            }
+            },
         ),
         // 触发钮贴着屏幕右侧，菜单往左上贴：右沿对齐、向下不长出屏幕（越界由组件自己夹回）
         side = FathomMenuSide.Below,
         align = FathomMenuAlign.End,
+        blurBehind = false,
         modifier = modifier,
     ) {
         FathomIconButtonSlot(

@@ -59,7 +59,13 @@ import java.net.URL
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -82,11 +88,21 @@ private object CoverStore {
         }
     }
 
-    private fun key(url: String, px: Int): String = "$url#$px"
+    private fun key(url: String, px: Int): String = "$url#${bucket(px)}"
+
+    /**
+     * 封面按三档尺寸缓存：同一张图不管调用点要多大都落在同一档，
+     * 列表渲染前的预加载和行里真正取图才一定对得上，不会预加载完又重新下一遍。
+     */
+    private fun bucket(px: Int): Int = when {
+        px <= 160 -> 160
+        px <= 320 -> 320
+        else -> 480
+    }
 
     private fun fileFor(url: String, px: Int): File? {
         val d = dir ?: return null
-        return File(d, Integer.toHexString(url.hashCode()) + "-$px.img")
+        return File(d, Integer.toHexString(url.hashCode()) + "-${bucket(px)}.img")
     }
 
     fun delete(url: String) {
@@ -117,7 +133,7 @@ private object CoverStore {
                     return@withContext cached
                 }
             }
-            val bitmap = decode(url, px) ?: return@withContext null
+            val bitmap = decode(url, bucket(px)) ?: return@withContext null
             cache.put(key, bitmap)
             runCatching {
                 file?.outputStream()?.use { out ->
@@ -223,6 +239,23 @@ fun deleteCoverCache(url: String) = CoverStore.delete(url)
 /** 供通知栏/锁屏取封面位图。 */
 suspend fun loadCoverBitmap(url: String, px: Int = 320): Bitmap? =
     if (url.isBlank()) null else CoverStore.load(url, px)
+
+/**
+ * 列表渲染前把封面一次备齐：并发受限，全部到位（或超时）才返回。
+ * 调用方等它回来再把列表交给界面，列表出来时就不会一张张慢慢冒。
+ */
+suspend fun preloadCovers(urls: List<String>, px: Int, timeoutMs: Long = 8_000) {
+    val distinct = urls.filter { it.isNotBlank() }.distinct()
+    if (distinct.isEmpty()) return
+    val gate = Semaphore(6)
+    withTimeoutOrNull(timeoutMs) {
+        coroutineScope {
+            distinct.map { url ->
+                async(Dispatchers.IO) { gate.withPermit { CoverStore.load(url, px) } }
+            }.awaitAll()
+        }
+    }
+}
 
 /** 有封面就画封面，没有就画占位渐变，尺寸和圆角由调用方给。 */
 @Composable

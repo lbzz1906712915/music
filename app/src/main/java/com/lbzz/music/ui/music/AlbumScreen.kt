@@ -11,13 +11,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
@@ -33,8 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
+import com.lbzz.music.ui.common.BarsLoading
 import com.lbzz.music.ui.common.CoverImage
 import com.lbzz.music.ui.common.TrackMenuButton
+import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
 
 /** 专辑详情页：封面信息 + 整张曲目，点任意一首就从这张专辑开始播。 */
@@ -45,7 +47,6 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
     ) {
         Row(
             Modifier
@@ -62,6 +63,13 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
             )
         }
 
+        if (state.albumLoading) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                BarsLoading()
+            }
+            return@Column
+        }
+
         Row(
             Modifier
                 .fillMaxWidth()
@@ -72,7 +80,7 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    detail?.name ?: "加载中…",
+                    detail?.name ?: "专辑",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = FathomColors.White,
@@ -97,13 +105,6 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
             }
         }
 
-        if (state.albumLoading) {
-            Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                Text("专辑加载中…", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
-            }
-            return@Column
-        }
-
         val tracks = detail?.tracks.orEmpty()
         val albumName = detail?.name.orEmpty().ifBlank { "专辑" }
         if (tracks.isEmpty()) {
@@ -113,7 +114,12 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
             return@Column
         }
 
-        LazyColumn(Modifier.fillMaxSize()) {
+        // 跟播放列表同一口径：内容滚出上/下边缘那一侧渐隐，不硬切在面板边上
+        val listState = rememberLazyListState()
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().fathomScrollEdgeFade(listState)
+        ) {
             itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
                 val active = track.id == state.current.id
                 Row(
@@ -145,7 +151,11 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    TrackMenuButton(onInsertNext = { state.playNextTrack(track) })
+                    TrackMenuButton(
+                        onInsertNext = { state.playNextTrack(track) },
+                        liked = track.id in state.likedIds,
+                        onToggleLike = { state.toggleLikeTrack(track) },
+                    )
                 }
             }
         }

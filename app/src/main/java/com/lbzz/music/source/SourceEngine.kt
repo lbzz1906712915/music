@@ -44,6 +44,12 @@ interface SourceEngine {
     /** 这家脚本是不是已经 init（回过 inited）。没有就别用它的 2 秒预算。 */
     fun isInited(scriptId: String): Boolean
 
+    /**
+     * 这家脚本最近一次解析为什么没成功（脚本自己报的错，或 "TIMEOUT"）。
+     * 用来区分「这家没有这首歌」和「网络抖了」：后者不该把它在排序里踢到最后。
+     */
+    fun lastFailure(scriptId: String): String?
+
     suspend fun resolve(
         scriptId: String,
         platform: String,

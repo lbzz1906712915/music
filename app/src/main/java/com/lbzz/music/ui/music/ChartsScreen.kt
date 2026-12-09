@@ -1,7 +1,6 @@
 package com.lbzz.music.ui.music
 
 import com.lbzz.guard.components.FathomColors
-import com.lbzz.guard.components.FathomGlassSurface
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -18,10 +17,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -37,6 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.R
 import com.lbzz.music.data.AppState
+import com.lbzz.music.ui.common.BarsLoading
+import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
 
 /**
@@ -49,7 +50,6 @@ fun ChartsScreen(state: AppState, onClose: () -> Unit) {
         Column(
             Modifier
                 .fillMaxSize()
-                .navigationBarsPadding()
         ) {
             Row(
                 Modifier
@@ -61,16 +61,20 @@ fun ChartsScreen(state: AppState, onClose: () -> Unit) {
                 Text("榜单", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = FathomColors.White)
             }
             if (state.rankings.isEmpty()) {
-                Box(Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    Text("榜单加载中…", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
+                Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
+                    if (state.rankingLoading) BarsLoading()
+                    else Text("榜单加载失败，检查网络后重进", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
                 }
                 return@Column
             }
             val grouped = remember(state.rankings) { groupRankings(state.rankings) }
+            // 跟播放列表同一口径：内容滚出上/下边缘那一侧渐隐，不硬切在面板边上
+            val listState = rememberLazyListState()
             LazyColumn(
+                state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier.fillMaxSize().fathomScrollEdgeFade(listState)
             ) {
                 grouped.forEach { (title, items) ->
                     item(key = "h-$title") { ChartSection(title) }
@@ -80,8 +84,6 @@ fun ChartsScreen(state: AppState, onClose: () -> Unit) {
                             name = item.name,
                             note = item.note,
                             flag = item.flag,
-                            // 这一页整页已经是抽屉玻璃，行再叠玻璃会发灰
-                            glass = false,
                             onClick = { state.openRanking(item) }
                         )
                     }
@@ -160,12 +162,17 @@ private fun flagByName(name: String): String = when {
 internal fun rankFlagCode(id: String, name: String, flag: String = ""): String =
     flag.ifBlank { flagByRankId(id) }.ifBlank { flagByName(name) }
 
+/** 榜单更新频率压到最短：「每周四更新」→「周四」、「每天更新」→「每天」，认不出来的原样返回。 */
+internal fun shortRankNote(note: String): String {
+    val core = note.substringBefore("更新").trim().removePrefix("每")
+    if (core.isBlank()) return ""
+    // 只剩一个字的周期（天 / 周 / 月）把「每」补回去，否则读不成话
+    return if (core.length == 1) "每$core" else core
+}
+
 /** 官方榜：整行一条；国际榜用国旗当标记，网易榜用竖色条。
  *
- * [glass] 默认走组件库玻璃：发现页的榜单压在封面光晕上，靠雾面和断光边"贴在画面上"。
- * 这些行排在滚动列表里，原生 backdrop 模糊不进列表——列表的裁切/渐隐图层管不住它，
- * 上滑时糊底会溢出到搜索框上面，所以列表内一律关 blur。
- * 榜单页里这些行本身已经画在抽屉的玻璃面板上，再套一层玻璃会叠雾发暗，那页传 false 用薄底。
+ * 页面底是单色，玻璃的雾面和断光边看不出来，只白烧一次合成：行一律用 7% 白薄底（2026-12-09 用户定）。
  */
 @Composable
 internal fun OfficialRankRow(
@@ -173,8 +180,8 @@ internal fun OfficialRankRow(
     name: String,
     note: String,
     flag: String = "",
-    glass: Boolean = true,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val code = rankFlagCode(id, name, flag)
     val row: @Composable BoxScope.() -> Unit = {
@@ -209,41 +216,42 @@ internal fun OfficialRankRow(
                 )
                 Spacer(Modifier.width(10.dp))
             }
-            Column(Modifier.weight(1f)) {
-                Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium, color = FathomColors.White, maxLines = 1)
-                if (note.isNotBlank()) {
+            // 更新频率压到最短，直接跟在榜名后面：「每周四更新」→「周四」
+            val shortNote = shortRankNote(note)
+            Row(
+                Modifier.weight(1f),
+                verticalAlignment = Alignment.Bottom
+            ) {
+                Text(
+                    name,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Medium,
+                    color = FathomColors.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    // 不填满剩余宽度：短榜名后面紧跟更新频率，不被拉到两端
+                    modifier = Modifier.weight(1f, fill = false)
+                )
+                if (shortNote.isNotBlank()) {
+                    Spacer(Modifier.width(6.dp))
                     Text(
-                        note,
+                        shortNote,
                         style = MaterialTheme.typography.labelSmall,
                         color = FathomColors.White.copy(alpha = 0.42f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
                     )
                 }
             }
         }
     }
-    if (glass) {
-        FathomGlassSurface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .clickable(onClick = onClick),
-            shape = RoundedCornerShape(12.dp),
-            blurBackground = false,
-            fallback = FathomColors.White.copy(alpha = 0.07f),
-            content = row,
-        )
-    } else {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(56.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(FathomColors.White.copy(alpha = 0.07f))
-                .clickable(onClick = onClick)
-        ) {
-            row()
-        }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(FathomColors.White.copy(alpha = 0.07f))
+            .clickable(onClick = onClick)
+    ) {
+        row()
     }
 }

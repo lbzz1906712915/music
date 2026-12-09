@@ -51,6 +51,15 @@ data class AlbumItem(
     val publishTime: Long = 0L,
 )
 
+/** 关注的歌手。 */
+data class ArtistItem(
+    val id: String,
+    val name: String,
+    val avatarUrl: String = "",
+    val albumSize: Int = 0,
+    val musicSize: Int = 0,
+)
+
 /** 专辑详情（含曲目）。 */
 data class AlbumDetail(
     val name: String,

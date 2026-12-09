@@ -97,8 +97,8 @@ import com.lbzz.music.data.CommentItem
 import com.lbzz.music.ui.common.CoverBlurBackground
 import com.lbzz.music.ui.common.CoverImage
 import com.lbzz.music.ui.common.SlowCommentFader
-import com.lbzz.music.ui.common.GlassBottomSheet
 import com.lbzz.music.ui.common.AvatarImage
+import com.lbzz.music.ui.common.BarsLoading
 import com.lbzz.music.ui.common.CommentGlyph
 import com.lbzz.music.ui.common.NextGlyph
 import com.lbzz.music.ui.common.PlayGlyph
@@ -106,7 +106,7 @@ import com.lbzz.music.ui.common.PlayPauseGlyph
 import com.lbzz.music.ui.common.PrevGlyph
 import com.lbzz.music.ui.common.renderCommentEmoji
 import com.lbzz.music.ui.common.pressClick
-import com.lbzz.music.ui.common.scrollingEdgeFade
+import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
 import com.lbzz.guard.components.FathomChip
 import com.lbzz.guard.components.FathomChipPadding
@@ -444,6 +444,14 @@ private fun PlayerControls(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
+                    // 两颗图标同一套框：56dp 高的点击区里放 32dp 图标（爱心和气泡的视觉大小才一样），
+                    // 上面留出的 12dp 正好装得下收藏数，不会被框裁掉；
+                    // 数字按 dp 定字号（不吃系统字体缩放，手机平板落点一致），
+                    // 位置按图标几何算出来，不靠试出来的魔法数。
+                    val actionEdge = 56.dp
+                    val iconEdge = 32.dp
+                    val iconInset = (actionEdge - iconEdge) / 2
+                    val density = androidx.compose.ui.platform.LocalDensity.current
                     // 收藏：颜色渐变 + 点上时的弹跳，切换曲目时重置不弹
                     val liked = track.id in state.likedIds
                     val heartScale = remember { Animatable(1f) }
@@ -463,87 +471,68 @@ private fun PlayerControls(
                         tween(200),
                         label = "heartTint"
                     )
-                    // 收藏：数字在图标上方
-                    Column(
+                    Box(
                         Modifier
+                            .size(actionEdge)
                             .clip(RoundedCornerShape(10.dp))
                             .pressClick { state.toggleLike() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Text(
-                            if (state.songLikeCount > 0) formatCount(state.songLikeCount) else " ",
-                            fontSize = 9.sp,
-                            color = FathomColors.White.copy(alpha = 0.7f),
-                            maxLines = 1
-                        )
                         Icon(
                             if (liked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                             "喜欢",
                             Modifier
-                                .size(22.dp)
+                                .size(iconEdge)
+                                .align(Alignment.Center)
                                 .graphicsLayer {
                                     scaleX = heartScale.value
                                     scaleY = heartScale.value
                                 },
                             tint = heartTint
                         )
+                        // 收藏：数字立在图标正上方，底边离图标顶 1.5dp
+                        if (state.songLikeCount > 0) {
+                            Text(
+                                formatCount(state.songLikeCount),
+                                fontSize = with(density) { 9.dp.toSp() },
+                                color = FathomColors.White.copy(alpha = 0.7f),
+                                maxLines = 1,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .offset(y = iconInset - 1.5.dp - actionEdge)
+                            )
+                        }
                     }
-                    // 评论：数字挪到图标右上角（网易云 / QQ 播放页的排法），
-                    // 图标右上角本来就是断开的（写在 ic_comment 路径里），数字正好落在断口上，
-                    // 只压断口那半个字，其余往图标外面溢，不往气泡里面挤。
-                    val commentCount =
-                        if (state.commentBadge > 0) formatCount(state.commentBadge) else ""
-                    // 和收藏那颗 22dp 的爱心同尺寸：一样大，只是右上角开了口
-                    val commentIconEdge = 22.dp
-                    // 数字左缘落点：图标断口的位置，长数字往右长
-                    val commentBadgeStart = 11.9.dp
-                    // 数字没回来之前也要把这块宽度占住（含「999+」），否则数字一到整列变宽，
-                    // Row 右对齐会把图标往回挤一下——预留固定宽度，图标就不会跳
-                    val commentBadgeSlot = 17.5.dp
-                    Column(
+                    // 评论：数字放在气泡框体正中间（图标是完整气泡，不再开缺口）。
+                    // 框体中心在 24 单元视口的 (12, 11.25)，图标中心是 (12, 12)：
+                    // 图标按 32dp 显示时 1 单元 = 1.33dp，数字往上挪 1dp 就正中。
+                    val commentCount = formatBadge(state.commentBadge)
+                    Box(
                         Modifier
+                            .size(actionEdge)
                             .clip(RoundedCornerShape(10.dp))
                             .pressClick { state.openComments() }
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        // 和收藏上方那行数字同字号同排版：两行一样高，两个图标才停在同一水平线
-                        Text(
-                            " ",
-                            fontSize = 9.sp,
-                            color = FathomColors.White.copy(alpha = 0.7f),
-                            maxLines = 1
+                        Icon(
+                            painter = painterResource(R.drawable.ic_comment),
+                            contentDescription = "评论",
+                            modifier = Modifier.size(iconEdge).align(Alignment.Center),
+                            tint = FathomColors.White.copy(alpha = 0.85f)
                         )
-                        // 宽度固定 = 图标 + 数字槽：数字来不来都是这个宽，图标位置不随数字变化
-                        Box(
-                            Modifier
-                                .width(commentBadgeStart + commentBadgeSlot)
-                                .height(commentIconEdge)
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_comment),
-                                contentDescription = "评论",
-                                modifier = Modifier.size(commentIconEdge),
-                                tint = FathomColors.White.copy(alpha = 0.85f)
+                        if (commentCount.isNotEmpty()) {
+                            Text(
+                                commentCount,
+                                fontSize = with(density) { 9.dp.toSp() },
+                                fontWeight = FontWeight.SemiBold,
+                                color = FathomColors.White.copy(alpha = 0.85f),
+                                maxLines = 1,
+                                softWrap = false,
+                                // 比收藏那颗数字小一号、加粗：当角标用，不跟正文数抢
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .offset(y = -1.dp)
+                                    // 万一比「999+」还长也不截断，往两边溢出去
+                                    .wrapContentWidth(Alignment.CenterHorizontally, unbounded = true)
                             )
-                            if (commentCount.isNotEmpty()) {
-                                Text(
-                                    commentCount,
-                                    fontSize = 7.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = FathomColors.White.copy(alpha = 0.75f),
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    // 比收藏那颗数字小一号、加粗：当角标用，不跟正文数抢
-                                    modifier = Modifier
-                                        .align(Alignment.TopStart)
-                                        .offset(y = (-6.4).dp)
-                                        .padding(start = commentBadgeStart)
-                                        // 槽宽只够「999+」：万一更长也不截断，往右边溢出去
-                                        .wrapContentWidth(Alignment.Start, unbounded = true)
-                                )
-                            }
                         }
                     }
                 }
@@ -729,7 +718,7 @@ private fun LyricsPane(
             Modifier
         }
         // 上下边缘渐隐走组件库的通用实现：滚到顶/底那一侧没有内容了就不再糊
-        val fadeModifier = Modifier.scrollingEdgeFade(
+        val fadeModifier = Modifier.fathomScrollEdgeFade(
             state = listState,
             enabled = fadeEdges,
             topFraction = 0.16f,
@@ -837,7 +826,7 @@ private fun LyricsPane(
 /**
  * 播放列表：展示当前排好的播放顺序（随机模式就是打乱后的顺序），点哪首播哪首。
  *
- * 面板本身已经是玻璃（[GlassBottomSheet]），这里不再铺底、不再画卡片：
+ * 面板本身已经是玻璃（组件库 FathomBottomDrawer），这里不再铺底、不再画卡片：
  * 标题行只留标题 + 一枚统计胶囊，列表行走组件库的 FathomRow（序号并入副标题），
  * 空列表用 EmptyHint。行内不放按钮，操作全交给整行点击，和列表契约一致。
  */
@@ -889,7 +878,7 @@ fun QueueSheet(state: AppState) {
         )
         LazyColumn(
             state = listState,
-            modifier = Modifier.weight(1f).scrollingEdgeFade(listState),
+            modifier = Modifier.weight(1f).fathomScrollEdgeFade(listState),
             contentPadding = PaddingValues(
                 start = FathomSpace.md,
                 end = FathomSpace.md,
@@ -955,7 +944,17 @@ internal fun CommentsSheet(state: AppState) {
             }
             return@Column
         }
-        LazyColumn(state = listState, modifier = Modifier.weight(1f)) {
+        if (state.commentsLoading && all.isEmpty()) {
+            Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
+                BarsLoading()
+            }
+            return@Column
+        }
+        // 跟播放列表同一口径：内容滚出上/下边缘那一侧渐隐，不硬切在面板边上
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.weight(1f).fathomScrollEdgeFade(listState)
+        ) {
             if (state.hotComments.isNotEmpty()) {
                 item { SectionLabel("热评") }
                 items(state.hotComments, key = { "hot-${it.id}" }, contentType = { "comment" }) { CommentRow(it) }
@@ -1028,6 +1027,16 @@ private fun formatCount(n: Int): String = when {
     n >= 100_000_000 -> "${(n + 50_000_000) / 100_000_000}亿+"
     n >= 10_000 -> "${(n + 5_000) / 10_000}万+"
     n >= 1_000 -> "999+"
+    n > 0 -> "$n"
+    else -> ""
+}
+
+/**
+ * 评论角标：最多三位，超过就压成 999（不带「+」）。
+ * 字号固定不缩——三位数正好落在气泡内壁里，再长就会溢出框外。
+ */
+private fun formatBadge(n: Int): String = when {
+    n >= 1_000 -> "999"
     n > 0 -> "$n"
     else -> ""
 }

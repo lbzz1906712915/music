@@ -12,13 +12,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -32,8 +32,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
+import com.lbzz.music.ui.common.BarsLoading
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.pressClick
+import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
 
 /** 每日推荐列表：按当天算好的顺序展示，点任意一首就从这里开始播。 */
@@ -44,7 +46,6 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .navigationBarsPadding()
     ) {
         Row(
             Modifier
@@ -68,6 +69,17 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
                 )
             }
         }
+        if (state.dailyLoading) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(240.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                BarsLoading()
+            }
+            return@Column
+        }
         if (tracks.isEmpty()) {
             Column(
                 Modifier
@@ -77,25 +89,28 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
                 verticalArrangement = Arrangement.Center
             ) {
                 Text(
-                    if (state.dailyLoading) "正在向网易云要推荐…" else state.dailyError ?: "还没拿到推荐",
+                    state.dailyError ?: "还没拿到推荐",
                     style = MaterialTheme.typography.bodyMedium,
                     color = FathomColors.White.copy(alpha = 0.4f)
                 )
-                if (!state.dailyLoading) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(
-                        "重新获取",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = AppColor.Accent,
-                        modifier = Modifier
-                            .pressClick { state.retryDaily() }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    )
-                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "重新获取",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = AppColor.Accent,
+                    modifier = Modifier
+                        .pressClick { state.retryDaily() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                )
             }
             return@Column
         }
-        LazyColumn(Modifier.fillMaxSize()) {
+        // 跟播放列表同一口径：内容滚出上/下边缘那一侧渐隐，不硬切在面板边上
+        val listState = rememberLazyListState()
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize().fathomScrollEdgeFade(listState)
+        ) {
             itemsIndexed(tracks, key = { _, t -> t.id }, contentType = { _, _ -> "track" }) { index, track ->
                 val active = track.id == state.current.id
                 Row(
@@ -127,7 +142,11 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    TrackMenuButton(onInsertNext = { state.playNextTrack(track) })
+                    TrackMenuButton(
+                        onInsertNext = { state.playNextTrack(track) },
+                        liked = track.id in state.likedIds,
+                        onToggleLike = { state.toggleLikeTrack(track) },
+                    )
                 }
             }
         }

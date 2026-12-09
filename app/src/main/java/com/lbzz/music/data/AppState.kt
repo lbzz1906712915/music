@@ -24,6 +24,7 @@ import com.lbzz.music.ui.theme.AppThemeChoice
 import com.lbzz.music.ui.theme.AppThemeStore
 import com.lbzz.music.ui.common.configureCoverCache
 import com.lbzz.music.ui.common.deleteCoverCache
+import com.lbzz.music.ui.common.preloadCovers
 import com.lbzz.music.source.QuickJsEngine
 import com.lbzz.music.source.ScriptSpec
 import com.lbzz.music.source.SourceEngine
@@ -52,6 +53,12 @@ import java.lang.ref.WeakReference
 class AppState(private val context: Context) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    // 列表渲染前预加载封面的尺寸：跟各列表行里 CoverImage 的取值落在同一档（见 CoverStore.bucket）
+    private val coverRowPx = 110
+    private val coverTilePx = 400
+    private val coverAvatarPx = 64
+    private val coverHeaderPx = 240
     /** 音源库：浏览远端监测清单、按需导入单个 .js。 */
     val library = SourceLibrary(context)
     private val prefs = context.getSharedPreferences("music_state", Context.MODE_PRIVATE)
@@ -283,6 +290,23 @@ class AppState(private val context: Context) {
         private set
     var showAlbum by mutableStateOf(false)
         private set
+    /** 关注的歌手：跟网易云账号同一份，取消关注会同步回去。 */
+    var followedArtists by mutableStateOf<List<ArtistItem>>(emptyList())
+        private set
+    /** 当前搜索词搜到的歌手：结果页第一条展示，右侧带关注按钮。 */
+    var searchedArtists by mutableStateOf<List<ArtistItem>>(emptyList())
+        private set
+    private var artistsFor = ""
+    private var artistsJob: Job? = null
+    var artistsLoading by mutableStateOf(false)
+        private set
+    /** 关注歌手没取到时的原因：界面据此区分「真没关注」和「接口没回来」。 */
+    var artistsError by mutableStateOf<String?>(null)
+        private set
+    /** 网易云把我们的 cookie 判成未登录：登录失效，界面要提示重新登录。 */
+    var loginExpired by mutableStateOf(false)
+        private set
+    private var artistsLoadedFor: String? = null
     var albumDetail by mutableStateOf<AlbumDetail?>(null)
         private set
     var albumLoading by mutableStateOf(false)
@@ -333,6 +357,19 @@ class AppState(private val context: Context) {
 
     var showPlayer by mutableStateOf(false)
     var showLiked by mutableStateOf(false)
+    /** 收藏抽屉正在备封面，备齐才把列表交给界面。 */
+    var likedLoading by mutableStateOf(false)
+        private set
+
+    /** 打开收藏抽屉：先把封面备齐再放列表，行里不会一张张慢慢冒。 */
+    fun openLiked() {
+        showLiked = true
+        likedLoading = true
+        scope.launch {
+            preloadCovers(likedTracks.map { it.coverUrl }, coverRowPx)
+            likedLoading = false
+        }
+    }
     var showQueue by mutableStateOf(false)
         private set
 
@@ -510,16 +547,20 @@ class AppState(private val context: Context) {
             }
         }
 
-    /** 拉一次线上监测结果并落盘；失败保留旧快照。 */
-    suspend fun refreshLibrary() {
+    /** 从 GitHub 拉最新音源库并整份落盘；失败保留旧快照。announce = 按钮点的，给结果提示。 */
+    suspend fun updateLibrary(announce: Boolean = false) {
         if (libraryRefreshing) return
-        val current = libraryCatalog ?: return
         libraryRefreshing = true
         libraryError = null
-        val fresh = withContext(Dispatchers.IO) { library.refresh(current) }
+        val fresh = withContext(Dispatchers.IO) { library.update() }
         libraryRefreshing = false
-        if (fresh != null) libraryCatalog = fresh
-        else libraryError = "刷新失败，仍在用上次的数据"
+        if (fresh != null) {
+            libraryCatalog = fresh
+            if (announce) showToast("音源库已更新，共 ${fresh.entries.size} 条")
+        } else {
+            libraryError = "更新失败，仍在用上次的数据"
+            if (announce) showToast(libraryError ?: "更新失败")
+        }
     }
 
     /** 导入：下载脚本 → 登记 → 直接把新源挂进引擎，不用重启。 */
@@ -589,6 +630,20 @@ class AppState(private val context: Context) {
             prefs.edit().remove("last_crash").apply()
         }
         prefs.getString("ne_cookie", null)?.takeIf { it.isNotBlank() }?.let { SearchApi.cookie = it }
+        // 真机上要一眼看出这台设备到底登录没登录：cookie 长度、昵称、uid
+        android.util.Log.i(
+            "AppState",
+            "init cookieLen=${SearchApi.cookie.length} nick=$loginNickname uid=$accountUid"
+        )
+        // 存着的 cookie 可能已经失效：开机就问一次账号信息，失效立刻在界面上提示重新登录
+        if (SearchApi.cookie.isNotBlank()) {
+            scope.launch {
+                val info = withContext(Dispatchers.IO) { runCatching { SearchApi.accountInfo() }.getOrNull() }
+                loginExpired = SearchApi.authFailed
+                android.util.Log.i("AppState", "startup accountInfo ok=${info != null} authFailed=${SearchApi.authFailed}")
+                if (info != null) applyAccountInfo(info)
+            }
+        }
         val deviceId = prefs.getString("ne_device", null) ?: java.util.UUID.randomUUID().toString().also {
             prefs.edit().putString("ne_device", it).apply()
         }
@@ -757,10 +812,15 @@ class AppState(private val context: Context) {
         searchError = null
         if (value.isBlank()) {
             searchJob?.cancel()
+            albumsJob?.cancel()
+            artistsJob?.cancel()
             searching = false
+            albumsLoading = false
             tracks = recentTracks
             albums = emptyList()
             albumsFor = ""
+            searchedArtists = emptyList()
+            artistsFor = ""
         }
     }
 
@@ -776,27 +836,50 @@ class AppState(private val context: Context) {
         if (value.isBlank()) return
         closeAllSheets()
         searchJob?.cancel()
+        albumsJob?.cancel()
+        artistsJob?.cancel()
+        albumsLoading = false
         tracks = emptyList()
         albums = emptyList()
         albumsFor = ""
+        searchedArtists = emptyList()
+        artistsFor = value
         searchError = null
+        artistsJob = scope.launch {
+            val list = withContext(Dispatchers.IO) {
+                runCatching { SearchApi.artists(value) }.getOrDefault(emptyList())
+            }
+            preloadCovers(list.map { it.avatarUrl }, 200)
+            if (searchQuery == value) searchedArtists = list
+        }
         searchJob = scope.launch {
             searching = true
             val result = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.search(value) }
             }
-            searching = false
-            if (searchQuery != value) return@launch
+            if (searchQuery != value) {
+                searching = false
+                return@launch
+            }
             if (SearchApi.coolingDown) {
+                searching = false
                 searchError = "请求太频繁，等 3 分钟再试"
                 return@launch
             }
             result.onSuccess { list ->
-                list.forEach { known[it.id] = it }
-                tracks = list
-                if (list.isEmpty()) searchError = "没有找到“$value”"
-                else scope.launch { fillCovers(list.map { it.songId }, value) }
+                // 封面先补齐、再一次性交给界面：列表出来时不再一张张慢慢冒
+                val patched = withDetails(list)
+                preloadCovers(patched.map { it.coverUrl }, coverRowPx)
+                if (searchQuery != value) {
+                    searching = false
+                    return@launch
+                }
+                patched.forEach { known[it.id] = it }
+                tracks = patched
+                searching = false
+                if (patched.isEmpty()) searchError = "没有找到“$value”"
             }.onFailure {
+                searching = false
                 searchError = if (SearchApi.coolingDown) "请求太频繁，等 3 分钟再试" else "搜索失败，检查网络后重试"
             }
         }
@@ -890,6 +973,9 @@ class AppState(private val context: Context) {
     }
 
     private fun applyAccountInfo(info: SearchApi.AccountInfo) {
+        // 账号信息能取到，说明 cookie 是活的：清掉「登录失效」标记
+        SearchApi.authFailed = false
+        loginExpired = false
         if (info.nickname.isNotBlank()) loginNickname = info.nickname
         if (info.avatar.isNotBlank()) loginAvatar = info.avatar
         if (info.uid.isNotBlank()) accountUid = info.uid
@@ -1142,8 +1228,21 @@ class AppState(private val context: Context) {
             .remove("ne_cookie")
             .remove("ne_nick")
             .remove("ne_avatar")
+            .remove("ne_uid")
             .apply()
+        // WebView 里还留着上一个账号的 MUSIC_U：不清掉的话，再点登录会被当成"已登录"直接抓走，
+        // 登进来的就是别人（或旧）的账号
+        clearWebLoginCookies()
         showToast("已退出登录")
+    }
+
+    /** 清掉 WebView 里网易云的 cookie，让网页登录页从真正的未登录状态开始。 */
+    fun clearWebLoginCookies() {
+        runCatching {
+            val cm = android.webkit.CookieManager.getInstance()
+            cm.removeAllCookies(null)
+            cm.flush()
+        }
     }
 
     /** 登录态下直接取网易云的每日推荐；失败再回退本地算法。 */
@@ -1151,6 +1250,7 @@ class AppState(private val context: Context) {
         if (SearchApi.cookie.isBlank()) return
         val remote = withContext(Dispatchers.IO) { runCatching { SearchApi.dailyRecommend(30) }.getOrDefault(emptyList()) }
         if (remote.isEmpty()) return
+        preloadCovers(remote.map { it.coverUrl }, coverRowPx)
         remote.forEach { known[it.id] = it }
         dailyTracks = remote
         dailyFromAccount = true
@@ -1213,23 +1313,35 @@ class AppState(private val context: Context) {
         remoteTriedFor = today
         dailyLoading = true
         scope.launch {
-            val remote = withContext(Dispatchers.IO) {
-                runCatching { SearchApi.dailyRecommend(30) }.getOrDefault(emptyList())
+            val result = withContext(Dispatchers.IO) {
+                runCatching { SearchApi.dailyRecommend(30) }
             }
-            dailyLoading = false
+            val remote = result.getOrDefault(emptyList())
+            loginExpired = SearchApi.authFailed
+            android.util.Log.i(
+                "AppState",
+                "daily n=${remote.size} err=${result.exceptionOrNull()?.javaClass?.simpleName} authFailed=${SearchApi.authFailed}"
+            )
             if (remote.isEmpty()) {
+                dailyLoading = false
                 dailyTracks = emptyList()
-                dailyError = "没拿到网易云的每日推荐，稍后再试"
+                dailyError = if (SearchApi.authFailed) {
+                    "网易云登录已失效，重新登录后才有每日推荐"
+                } else {
+                    "没拿到网易云的每日推荐，稍后再试"
+                }
                 if (playDailyOnReady) {
                     playDailyOnReady = false
                     showToast(dailyError!!)
                 }
                 return@launch
             }
+            preloadCovers(remote.map { it.coverUrl }, coverRowPx)
             dailyError = null
             remote.forEach { known[it.id] = it }
             dailyTracks = remote
             dailyFromAccount = true
+            dailyLoading = false
             val arr = JSONArray()
             remote.forEach { arr.put(trackJson(it)) }
             prefs.edit()
@@ -1325,6 +1437,7 @@ class AppState(private val context: Context) {
             val detail = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.album(album.id) }.getOrDefault(AlbumDetail(album.name, album.artist, album.coverUrl, emptyList()))
             }
+            preloadCovers(listOf(detail.coverUrl) + detail.tracks.map { it.coverUrl }, coverHeaderPx)
             detail.tracks.forEach { known[it.id] = it }
             albumDetail = detail
             albumLoading = false
@@ -1337,6 +1450,11 @@ class AppState(private val context: Context) {
     }
 
     private var albumsFor = ""
+    private var albumsJob: Job? = null
+
+    /** 专辑页签正在备数据（接口 + 封面），界面这段时间只放加载动画。 */
+    var albumsLoading by mutableStateOf(false)
+        private set
 
     /** 专辑只在切到“专辑”页签时才请求，避免每次搜索都多打一次接口。 */
     fun ensureAlbums() {
@@ -1344,11 +1462,15 @@ class AppState(private val context: Context) {
         if (query.isBlank() || query == albumsFor) return
         if (SearchApi.coolingDown) return
         albumsFor = query
-        scope.launch {
+        albumsJob?.cancel()
+        albumsJob = scope.launch {
+            albumsLoading = true
             val list = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.albums(query) }.getOrDefault(emptyList())
             }
+            preloadCovers(list.map { it.coverUrl }, coverRowPx)
             if (searchQuery == query) albums = list
+            albumsLoading = false
         }
     }
 
@@ -1358,6 +1480,82 @@ class AppState(private val context: Context) {
         closeAllSheets()
         searchQuery = name
         submitSearch()
+    }
+
+    /** 关注歌手列表：登录后拉一次，账号换了（登录/退出）就重拉。 */
+    fun ensureFollowedArtists() {
+        if (artistsLoading) return
+        val cookie = SearchApi.cookie
+        if (cookie.isBlank()) {
+            followedArtists = emptyList()
+            artistsLoadedFor = null
+            artistsError = "没登录网易云"
+            android.util.Log.i("AppState", "followedArtists skipped: cookie blank")
+            return
+        }
+        if (artistsLoadedFor == cookie) return
+        artistsLoadedFor = cookie
+        artistsLoading = true
+        artistsError = null
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { SearchApi.followedArtists() }
+            }
+            followedArtists = result.getOrDefault(emptyList())
+            artistsLoading = false
+            loginExpired = SearchApi.authFailed
+            // 没取到人时要能分清是接口挂了还是真没关注：留一行日志，真机上一眼看出
+            val err = result.exceptionOrNull()
+            artistsError = when {
+                SearchApi.authFailed -> "网易云登录已失效"
+                err != null -> "没取到关注的歌手，检查网络后重试"
+                followedArtists.isEmpty() -> "接口回了空列表"
+                else -> null
+            }
+            android.util.Log.i(
+                "AppState",
+                "followedArtists n=${followedArtists.size} err=${err?.javaClass?.simpleName}"
+            )
+        }
+    }
+
+    /** 手动重拉关注歌手（界面上点了「重试」）。 */
+    fun reloadFollowedArtists() {
+        artistsLoadedFor = null
+        ensureFollowedArtists()
+    }
+
+    fun isArtistFollowed(id: String): Boolean = followedArtists.any { it.id == id }
+
+    /** 关注 / 取消关注：先同步到网易云，成功才改本地列表。 */
+    fun toggleArtistFollow(artist: ArtistItem) {
+        if (artist.id.isBlank()) return
+        if (SearchApi.cookie.isBlank()) {
+            showToast("先登录网易云")
+            return
+        }
+        val follow = !isArtistFollowed(artist.id)
+        val verb = if (follow) "关注" else "取消关注"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching { SearchApi.setArtistFollow(artist.id, follow) }
+            }
+            result.fold(
+                onSuccess = { error ->
+                    if (error == null) {
+                        followedArtists = if (follow) {
+                            followedArtists + artist
+                        } else {
+                            followedArtists.filterNot { it.id == artist.id }
+                        }
+                        showToast("已$verb ${artist.name}")
+                    } else {
+                        showToast("$verb 失败：$error")
+                    }
+                },
+                onFailure = { showToast("$verb 失败，检查网络后重试") },
+            )
+        }
     }
 
     /**
@@ -1377,6 +1575,26 @@ class AppState(private val context: Context) {
     fun select(index: Int) {
         val track = tracks.getOrNull(index) ?: return
         playFromList(tracks, track, "搜索结果")
+    }
+
+    /**
+     * 按 songId 批量补封面和发行时间，返回补好的新列表（不改任何界面状态）。
+     * 搜索结果先过这一道再渲染，行里的封面才不会缺。
+     */
+    private suspend fun withDetails(list: List<Track>): List<Track> {
+        val ids = list.map { it.songId }.filter { it.isNotBlank() }.distinct()
+        if (ids.isEmpty()) return list
+        val map = withContext(Dispatchers.IO) {
+            runCatching { SearchApi.details(ids) }.getOrDefault(emptyMap())
+        }
+        if (map.isEmpty()) return list
+        return list.map { t ->
+            val extra = map[t.songId] ?: return@map t
+            t.copy(
+                coverUrl = if (t.coverUrl.isBlank()) extra.coverUrl else t.coverUrl,
+                publishTime = if (t.publishTime > 0L) t.publishTime else extra.publishTime,
+            )
+        }
     }
 
     /**
@@ -1494,7 +1712,7 @@ class AppState(private val context: Context) {
     private suspend fun loadLyric(track: Track) {
         if (track.songId.isBlank()) return
         // 歌词优先读本地缓存：重复播放不再打接口，限流时也能看
-        val cached = withContext(Dispatchers.IO) { readLyricCache(track.songId) }
+        val cached = withContext(Dispatchers.IO) { readLyricCache(track) }
         if (cached.isNotEmpty()) {
             if (currentTrack?.id == track.id) {
                 lyrics = cached
@@ -1502,14 +1720,21 @@ class AppState(private val context: Context) {
             }
             return
         }
-        if (SearchApi.coolingDown) return
+        // 冷却期也照走：songId 自己那条会被 [SearchApi.lyric] 挡掉，兜底走的是不受冷却影响的通道
         val lines = withContext(Dispatchers.IO) {
-            runCatching { SearchApi.lyric(track.songId) }.getOrDefault(emptyList())
+            // 先问 songId 自己的版本（并核对歌名归属）；没词再按歌名+艺人兜底
+            runCatching { SearchApi.lyricChecked(track.songId, track.title, track.artist) }
+                .getOrDefault(emptyList())
+                .ifEmpty {
+                    runCatching { SearchApi.lyricByKeyword(track.title, track.artist) }
+                        .getOrDefault(emptyList())
+                }
         }
         if (lines.isNotEmpty()) {
+            Log.i(TAG, "lyric ${track.id} lines=${lines.size} first=${lines.firstOrNull()?.text?.take(20)}")
             // 只缓存我喜欢的歌，非收藏的歌词只在内存里用
             if (track.id in likedIds) {
-                withContext(Dispatchers.IO) { writeLyricCache(track.songId, lines) }
+                withContext(Dispatchers.IO) { writeLyricCache(track, lines) }
             }
             if (currentTrack?.id == track.id) {
                 lyrics = lines
@@ -1524,11 +1749,24 @@ class AppState(private val context: Context) {
         return File(dir, songId + ".json")
     }
 
-    private fun readLyricCache(songId: String): List<LyricLine> {
+    /**
+     * 读歌词缓存：老格式（纯数组）没有歌名，无法核对归属，直接作废重拉——
+     * 历史上串过歌的坏缓存就是这样一直挂着，播放页整首显示别人的词。
+     */
+    private fun readLyricCache(track: Track): List<LyricLine> {
         return runCatching {
-            val file = lyricFile(songId)
+            val file = lyricFile(track.songId)
             if (!file.isFile) return emptyList()
-            val arr = JSONArray(file.readText())
+            val root = runCatching { JSONObject(file.readText()) }.getOrNull() ?: return emptyList()
+            val want = ExternalChartApi.norm(ExternalChartApi.stripFeat(track.title))
+            val got = ExternalChartApi.norm(ExternalChartApi.stripFeat(root.optString("title")))
+            if (want.isBlank() || got.isBlank()) return emptyList()
+            if (got != want && !got.contains(want) && !want.contains(got)) {
+                Log.w(TAG, "lyric cache ${track.songId} 是《${root.optString("title")}》，正在放《${track.title}》，重拉")
+                file.delete()
+                return emptyList()
+            }
+            val arr = root.optJSONArray("lines") ?: return emptyList()
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
                 LyricLine(o.optLong("t"), o.optString("s"), o.optString("tr"))
@@ -1536,13 +1774,15 @@ class AppState(private val context: Context) {
         }.getOrDefault(emptyList())
     }
 
-    private fun writeLyricCache(songId: String, lines: List<LyricLine>) {
+    private fun writeLyricCache(track: Track, lines: List<LyricLine>) {
         runCatching {
             val arr = JSONArray()
             lines.forEach { line ->
                 arr.put(JSONObject().put("t", line.timeMs).put("s", line.text).put("tr", line.translation))
             }
-            lyricFile(songId).writeText(arr.toString())
+            lyricFile(track.songId).writeText(
+                JSONObject().put("title", track.title).put("lines", arr).toString()
+            )
         }
     }
 
@@ -1601,15 +1841,85 @@ class AppState(private val context: Context) {
             // 整轮就结束，表现出来就是“第一次失败以后就停住，再点一次播放才继续”
             // （用户 2026-11-30 报的）。所以每轮重新取“还没试过的音源”。
             var lastUrl: String? = null
+            var lastId: String? = null
             var lastName: String? = null
             var lastQual: String? = null
             var errored = false
             val tried = mutableSetOf<String>()
             var round = 0
+
+            // 并行抢：同时问一批音源，谁先回地址就用谁，不等慢的。
+            // 串行是之前「音源一直在切换、半天放不出来」的根源：四家各给 2 秒就是 8 秒。
+            suspend fun race(racers: List<AudioSource>, budgetMs: Long): Triple<AudioSource, String, String>? {
+                if (racers.isEmpty()) return null
+                val winner = kotlinx.coroutines.CompletableDeferred<Triple<AudioSource, String, String>>()
+                kotlinx.coroutines.coroutineScope {
+                    val jobs = racers.map { src ->
+                        launch {
+                            val deadline = SystemClock.elapsedRealtime() + budgetMs
+                            for (quality in qualityChain(src.id)) {
+                                if (currentTrack?.id != track.id) return@launch
+                                val left = deadline - SystemClock.elapsedRealtime()
+                                if (left <= 0L) break
+                                val t0 = SystemClock.elapsedRealtime()
+                                val url = engine.resolve(
+                                    scriptId = src.id,
+                                    platform = track.platform,
+                                    songId = track.songId.ifBlank { track.id.substringAfter(":") },
+                                    info = musicInfo(track),
+                                    quality = quality,
+                                    budgetMs = left,
+                                )
+                                Log.i(
+                                    TAG,
+                                    "race ${src.name} ${track.id} $quality -> ${url?.take(50) ?: "null"} " +
+                                        "spent=${SystemClock.elapsedRealtime() - t0}ms",
+                                )
+                                if (url != null) {
+                                    winner.complete(Triple(src, url, quality))
+                                    return@launch
+                                }
+                            }
+                            // 这家没把这首歌放出来：只有它自己说「没有这首歌」才踢到最末
+                            demoteIfUnsupported(src.id)
+                        }
+                    }
+                    withTimeoutOrNull(budgetMs + 500L) { winner.await() }
+                    // 已经有赢家了：其余的还在等脚本回话，直接不等
+                    jobs.forEach { it.cancel() }
+                }
+                return if (winner.isCompleted) winner.getCompleted() else null
+            }
+
+            // 拿到地址就播并等出声；出声算成功并把这家顶到第一顺位。
+            suspend fun playFrom(win: Triple<AudioSource, String, String>, graceMs: Long): Boolean {
+                val (src, url, quality) = win
+                lastUrl = url
+                lastId = src.id
+                lastName = src.name
+                lastQual = quality
+                lastSourceName = src.name
+                lastQuality = quality
+                playUrl(url, track)
+                val started = !playIntent || awaitPlaybackStart(track, graceMs)
+                if (started) {
+                    rankSource(src.id, toFront = true)
+                    // 收藏的歌顺手把整首拉到本地，这是唯一会写缓存的地方。
+                    scope.launch { ensureOffline(track, url) }
+                } else {
+                    resolvedUrls.remove(track.id)
+                    errored = errored || lastAttemptErrored
+                    lastAttemptErrored = false
+                    player.stop()
+                }
+                return started
+            }
+
+            // 第一轮：所有已就位的音源一起问，2 秒预算，谁先回谁播
             while (currentTrack?.id == track.id) {
                 round++
-                val next = candidatesNow().filter { it.id !in tried }
-                if (next.isEmpty()) {
+                val racers = candidatesNow().filter { it.id !in tried }
+                if (racers.isEmpty()) {
                     // 还没试的脚本可能正在 init：等它一下再取，别急着收工
                     val waiting = pool.any { it.id !in tried && !engine.isInited(it.id) }
                     if (!waiting || round > MAX_SWITCH_ROUNDS) break
@@ -1617,50 +1927,17 @@ class AppState(private val context: Context) {
                     delay(SWITCH_RETRY_MS)
                     continue
                 }
-                for (src in next) {
-                    tried += src.id
-                    if (currentTrack?.id != track.id) return
-                    val deadline = SystemClock.elapsedRealtime() + ATTEMPT_BUDGET_MS
-                    for (quality in qualityChain(src.id)) {
-                        if (currentTrack?.id != track.id) return
-                        val left = deadline - SystemClock.elapsedRealtime()
-                        if (left <= 0L) break
-                        Log.i(TAG, "try ${src.name} ${track.id} $quality left=${left}ms")
-                        val url = engine.resolve(
-                            scriptId = src.id,
-                            platform = track.platform,
-                            songId = track.songId.ifBlank { track.id.substringAfter(":") },
-                            info = musicInfo(track),
-                            quality = quality,
-                            budgetMs = left,
-                        )
-                        Log.i(TAG, "try ${src.name} ${track.id} $quality -> ${url?.take(50) ?: "null"}")
-                        if (url == null) continue
-                        lastUrl = url
-                        lastName = src.name
-                        lastQual = quality
-                        lastSourceName = src.name
-                        lastQuality = quality
-                        playUrl(url, track)
-                        // 暂停状态不用等出声，解析到地址就算成功
-                        val started = !playIntent || awaitPlaybackStart(
-                            track,
-                            (deadline - SystemClock.elapsedRealtime()).coerceAtLeast(0L),
-                        )
-                        if (started) {
-                            // 收藏的歌顺手把整首拉到本地，这是唯一会写缓存的地方。
-                            scope.launch { ensureOffline(track, url) }
-                            return
-                        }
-                        // 2 秒内没出声：停掉这条卡住的流，换下一家。
-                        // 不把音源记成失败——同一首歌不同音源有差异，换一家能放不代表这条源坏了。
-                        resolvedUrls.remove(track.id)
-                        errored = errored || lastAttemptErrored
-                        lastAttemptErrored = false
-                        player.stop()
-                        break
-                    }
-                }
+                racers.forEach { tried += it.id }
+                val win = race(racers, ATTEMPT_BUDGET_MS)
+                if (win == null || currentTrack?.id != track.id) continue
+                if (playFrom(win, ATTEMPT_BUDGET_MS)) return
+            }
+            // 第二轮宽预算：冷启动时脚本第一次发 HTTP 要自己建 DNS/TLS，2 秒不够（平板实测整 2 秒被砍）。
+            // 连接热了以后同一首歌十几毫秒就回。同样并行问，最慢也就一个宽预算。
+            if (lastUrl == null && currentTrack?.id == track.id) {
+                val racers = candidatesNow().filter { !isUnsupported(it.id) }
+                val win = race(racers, COLD_RETRY_BUDGET_MS)
+                if (win != null && currentTrack?.id == track.id && playFrom(win, FINAL_GRACE_MS)) return
             }
             // 全部试完仍没出声，但至少有一条流“地址拿到了、只是起播慢”：给它一次更长的宽限。
             // 不要在正好没起来的时候直接停下、等用户再点一次播放
@@ -1672,6 +1949,7 @@ class AppState(private val context: Context) {
                 lastQuality = lastQual
                 playUrl(retry, track)
                 if (awaitPlaybackStart(track, FINAL_GRACE_MS)) {
+                    lastId?.let { rankSource(it, toFront = true) }
                     scope.launch { ensureOffline(track, retry) }
                     return
                 }
@@ -1819,6 +2097,7 @@ class AppState(private val context: Context) {
     private fun ensureCached(track: Track, knownUrl: String? = null) {
         if (downloadJobs[track.id]?.isActive == true) return
         if (offline.exists(track.id)) return
+        Log.i(TAG, "cache-start ${track.id} liked=${track.id in likedIds} url=${knownUrl == null}")
         downloadJobs[track.id] = scope.launch {
             try {
                 val url = knownUrl ?: resolvedUrls[track.id] ?: resolveUrlFor(track) ?: return@launch
@@ -1826,6 +2105,7 @@ class AppState(private val context: Context) {
                     withContext(Dispatchers.IO) { offline.download(track.id, url) }
                 }
                 if (ok) refreshCacheStats()
+                Log.i(TAG, "cache-done ${track.id} ok=$ok")
             } finally {
                 downloadJobs.remove(track.id)
             }
@@ -2195,10 +2475,6 @@ class AppState(private val context: Context) {
     }
 
     fun playPrev() {
-        if (positionMs > 3_000L) {
-            seekTo(0L)
-            return
-        }
         val order = playOrder.ifEmpty { queue.ifEmpty { tracks } }
         if (order.isEmpty()) return
         val idx = order.indexOfFirst { it.id == currentTrack?.id }
@@ -2273,8 +2549,8 @@ class AppState(private val context: Context) {
                 runCatching { SearchApi.comments(songId, limit = 30, offset = commentOffset) }
                     .getOrNull()
             }
-            commentsLoading = false
             if (page == null) {
+                commentsLoading = false
                 commentsError = "评论加载失败，稍后再试"
                 if (reset) {
                     comments = emptyList()
@@ -2282,6 +2558,8 @@ class AppState(private val context: Context) {
                 }
                 return@launch
             }
+            // 首次进面板：头像备齐再整批渲染；翻页是往下续，不拦
+            if (reset) preloadCovers((page.hot + page.items).map { it.avatarUrl }, coverAvatarPx)
             if (page.total > 0) commentTotal = page.total
             if (reset) hotComments = page.hot
             val merged = if (reset) page.items else comments + page.items
@@ -2290,6 +2568,7 @@ class AppState(private val context: Context) {
             commentOffset = comments.size
             commentsHasMore = page.hasMore && page.items.isNotEmpty()
             if (comments.isEmpty() && hotComments.isEmpty() && reset) commentsError = "还没有评论"
+            commentsLoading = false
         }
     }
 
@@ -2302,6 +2581,12 @@ class AppState(private val context: Context) {
         val target = if (d > 0) ms.coerceIn(0L, d) else ms.coerceAtLeast(0L)
         player.seekTo(target)
         positionMs = target
+    }
+
+    /** 从列表里直接收藏/取消收藏：先把这首歌登记进 known，取消收藏后才留得住它的资料。 */
+    fun toggleLikeTrack(track: Track) {
+        known[track.id] = track
+        toggleLike(track.id)
     }
 
     fun toggleLike(id: String = current.id) {
@@ -2433,7 +2718,9 @@ class AppState(private val context: Context) {
         if (rankings.isNotEmpty() || rankingLoading) return
         rankingLoading = true
         scope.launch {
-            rankings = withContext(Dispatchers.IO) { runCatching { SearchApi.rankings() }.getOrDefault(emptyList()) }
+            val list = withContext(Dispatchers.IO) { runCatching { SearchApi.rankings() }.getOrDefault(emptyList()) }
+            preloadCovers(list.map { it.coverUrl }, coverTilePx)
+            rankings = list
             rankingLoading = false
         }
     }
@@ -2452,6 +2739,8 @@ class AppState(private val context: Context) {
             val (name, list) = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.playlist(item.id) }.getOrDefault("" to emptyList())
             }
+            if (!showRanking || rankTitle != item.name) return@launch
+            preloadCovers(listOf(item.coverUrl) + list.map { it.coverUrl }, coverRowPx)
             if (!showRanking || rankTitle != item.name) return@launch
             if (name.isNotBlank()) rankTitle = name
             rankTracks = list
@@ -2487,6 +2776,8 @@ class AppState(private val context: Context) {
                     coverUrl = e.coverUrl,
                 )
             }
+            preloadCovers(listOf(item.coverUrl) + tracks.map { it.coverUrl }, coverRowPx)
+            if (!showRanking || rankTitle != item.name) return@launch
             rankTracks = tracks
             rankLoading = false
         }
@@ -2510,6 +2801,37 @@ class AppState(private val context: Context) {
         if (next.map { it.id } == sources.map { it.id }) return
         sources = next
         prefs.edit().putString("source_order", next.joinToString(",") { it.id }).apply()
+    }
+
+    /**
+     * 音源自适应排序：某家把这首歌放出来了就顶到第一位（下次先问它），
+     * 某家没放出来就踢到最末（下次最后才轮到它）。顺序落盘，冷启动沿用。
+     * 换源循环里同一平台档位内按这个顺序取，所以下一首立刻受益。
+     */
+    private fun rankSource(id: String, toFront: Boolean) {
+        val cur = sources.map { it.id }
+        if (id !in cur) return
+        val next = if (toFront) listOf(id) + cur.filter { it != id } else cur.filter { it != id } + listOf(id)
+        if (next == cur) return
+        val byId = sources.associateBy { it.id }
+        sources = next.mapNotNull { byId[it] }
+        prefs.edit().putString("source_order", next.joinToString(",")).apply()
+        Log.i(TAG, "source order ${if (toFront) "front" else "last"}: $id -> ${next.joinToString()}")
+    }
+
+    /**
+     * 只有这家自己说「没有这首歌 / 所有源均失败」才把它踢到最末。
+     * 超时、SSL 握手失败这些是网络在抖，不是它的错——照样踢的话，
+     * 网络一抖所有音源都被洗牌，排第一的好源反而被挤下去。
+     */
+    /** 这家脚本是不是明确说了「没有这首歌」。超时、握手失败这些网络抖动不算。 */
+    private fun isUnsupported(id: String): Boolean {
+        val reason = engine.lastFailure(id).orEmpty()
+        return reason.contains("NOT_FOUND", true) || reason.contains("所有源均失败")
+    }
+
+    private fun demoteIfUnsupported(id: String) {
+        if (isUnsupported(id)) rankSource(id, toFront = false)
     }
 
     /** 本地存的音源顺序；没拖过就是空，保持引擎给的原始顺序。 */
@@ -2628,12 +2950,12 @@ class AppState(private val context: Context) {
         showSettings = false
     }
 
-    /** 打开音源库（含已导入音源与管理）：先用落盘/内置快照立刻铺出来，再静默刷一次线上检测。 */
+    /** 打开音源库（含已导入音源与管理）：先用落盘/内置快照立刻铺出来，再静默拉一次最新清单。 */
     fun openLibrary() {
         if (libraryCatalog == null) libraryCatalog = library.catalog()
         libraryInstalled = library.installed().map { it.id }.toSet()
         showLibrary = true
-        scope.launch { refreshLibrary() }
+        scope.launch { updateLibrary() }
     }
 
     fun closeLibrary() {
@@ -2811,6 +3133,8 @@ class AppState(private val context: Context) {
         private const val SWITCH_RETRY_MS = 400L
         /** 换源轮次上限：防止脚本一直 init 不了时无限等（每轮至少试一家）。 */
         private const val MAX_SWITCH_ROUNDS = 40
+        /** 冷启动重试的宽预算：第一轮全被 2 秒砍掉时，用它再问一遍被砍掉的音源。 */
+        private const val COLD_RETRY_BUDGET_MS = 6_000L
 
         val EMPTY = Track(
             id = "empty",
