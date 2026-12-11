@@ -362,66 +362,64 @@ private fun StatusLabel(
     }
 }
 
-/** 一条已导入音源：名称 + 实测状态 + 开关 + 移除，动作全贴右。 */
+/** 一条已导入音源：名称 + 开关 + 移除，下方渠道与音源库清单同一份口径。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun InstalledCard(
     state: AppState,
     source: AudioSource,
     actionsEnabled: Boolean,
 ) {
-    val scope = rememberCoroutineScope()
     val entryId = source.id.removePrefix("lib_")
+    val platforms = state.libraryCatalog?.entries
+        ?.firstOrNull { it.id == entryId }
+        ?.platforms
+        ?.filter { it.declared }
+        .orEmpty()
     FathomCard {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = FathomSpace.lg, vertical = FathomSpace.sm),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                source.name,
-                style = MaterialTheme.typography.bodyMedium,
-                color = FathomColors.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Spacer(Modifier.width(FathomSpace.sm))
-            StatusLabel(
-                text = when {
-                    source.testing -> "测试中"
-                    source.testResult == true -> "可用"
-                    source.testResult == false -> "失败"
-                    else -> "测试"
-                },
-                color = when {
-                    source.testing -> FathomColors.Muted
-                    source.testResult == true -> FathomColors.Green
-                    source.testResult == false -> FathomColors.Red
-                    else -> FathomColors.Muted
-                },
-                onClick = if (actionsEnabled) {
-                    { scope.launch { state.testSource(source.id) } }
-                } else {
-                    null
+        Column(Modifier.padding(horizontal = FathomSpace.lg, vertical = FathomSpace.sm)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    source.name,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = FathomColors.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Spacer(Modifier.width(FathomSpace.sm))
+                FathomToggleSwitch(
+                    checked = source.enabled,
+                    onCheckedChange = if (actionsEnabled) {
+                        { state.toggleSource(source.id) }
+                    } else {
+                        null
+                    }
+                )
+                Spacer(Modifier.width(FathomSpace.sm))
+                FathomButton(
+                    text = "移除",
+                    onClick = { state.removeLibrarySource(entryId) },
+                    size = FathomButtonSize.Small,
+                    tone = FathomButtonTone.Transparent,
+                    enabled = actionsEnabled
+                )
+            }
+
+            if (platforms.isNotEmpty()) {
+                FlowRow(
+                    Modifier.padding(top = FathomSpace.xs),
+                    horizontalArrangement = Arrangement.spacedBy(FathomSpace.md),
+                    verticalArrangement = Arrangement.spacedBy(FathomSpace.xs)
+                ) {
+                    platforms.forEach { platform ->
+                        StatusLabel(
+                            text = platform.name,
+                            color = if (platform.ok) FathomColors.Green else FathomColors.Red
+                        )
+                    }
                 }
-            )
-            Spacer(Modifier.width(FathomSpace.sm))
-            FathomToggleSwitch(
-                checked = source.enabled,
-                onCheckedChange = if (actionsEnabled) {
-                    { state.toggleSource(source.id) }
-                } else {
-                    null
-                }
-            )
-            FathomButton(
-                text = "移除",
-                onClick = { state.removeLibrarySource(entryId) },
-                size = FathomButtonSize.Small,
-                tone = FathomButtonTone.Transparent,
-                enabled = actionsEnabled
-            )
+            }
         }
     }
 }

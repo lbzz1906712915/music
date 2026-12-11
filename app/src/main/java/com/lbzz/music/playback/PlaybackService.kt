@@ -54,13 +54,14 @@ class PlaybackService : Service() {
             setSessionActivity(openApp())
             setCallback(object : MediaSessionCompat.Callback() {
                 override fun onPlay() {
-                    if (player.isPlaying) return
+                    // 淡出中（还没真正 pause）也算"没在放"：这一下是恢复，不能提前 return
+                    if (player.isPlaying && !PlayerHolder.isPausing) return
                     // 界面被回收时播放器还在，直接续播已载入的媒体；没有媒资才交给界面重新解析
-                    if (player.mediaItemCount > 0) player.play() else PlayerHolder.onToggle?.invoke()
+                    if (player.mediaItemCount > 0) PlayerHolder.fadeInPlay(player) else PlayerHolder.onToggle?.invoke()
                 }
 
                 override fun onPause() {
-                    if (player.isPlaying) player.pause()
+                    if (player.isPlaying) PlayerHolder.fadeOutPause(player)
                 }
 
                 override fun onSkipToNext() {
@@ -119,7 +120,7 @@ class PlaybackService : Service() {
             CMD_NEXT -> PlayerHolder.onNext?.invoke()
             CMD_TOGGLE -> PlayerHolder.onToggle?.invoke()
             CMD_STOP -> {
-                player.pause()
+                PlayerHolder.fadeOutPause(player)
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY

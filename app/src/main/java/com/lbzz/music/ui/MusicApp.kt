@@ -93,7 +93,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.Track
 import com.lbzz.music.data.asClock
@@ -120,9 +119,12 @@ import com.lbzz.guard.components.FathomChipShape
 import com.lbzz.guard.components.FathomChip
 import com.lbzz.guard.components.FathomCard
 import com.lbzz.guard.components.FathomRadius
-import com.lbzz.guard.components.FathomGlass
 import com.lbzz.guard.components.FathomGlassHost
+import com.lbzz.guard.components.FathomGlassMenuHost
+import com.lbzz.guard.components.FathomGlassMenuState
+import com.lbzz.guard.components.LocalFathomGlassMenu
 import com.lbzz.guard.components.FathomBottomDrawer
+import com.lbzz.guard.components.FathomPageLayer
 import com.lbzz.guard.components.FathomGlassMist
 import com.lbzz.guard.components.FathomGlassSurface
 import com.lbzz.guard.components.FathomRim
@@ -135,6 +137,8 @@ import com.lbzz.guard.components.fathomBackdropSource
 import androidx.compose.material3.MaterialTheme
 import com.lbzz.guard.components.FathomNoticeHost
 import com.lbzz.guard.components.FathomColors
+import com.lbzz.guard.components.FathomDialog
+import com.lbzz.guard.components.FathomDialogAction
 import com.lbzz.guard.components.FathomSegmented
 import com.lbzz.guard.components.FathomSlider
 import com.lbzz.guard.components.FathomSpace
@@ -158,6 +162,8 @@ import kotlin.math.roundToInt
 fun MusicApp(openRequest: Int = 0) {
     val context = LocalContext.current
     val state = remember { AppState(context) }
+    // 行里的三点菜单统一弹在这一层的玻璃面板里：面板画在页面层才采得到真实画面
+    val glassMenu = remember { FathomGlassMenuState() }
     // 平板（宽 ≥ 600dp）不显示底栏，直接左右滑动切换播放页和发现页
     val isTablet = LocalConfiguration.current.screenWidthDp >= 600
     val pagerState = rememberPagerState(pageCount = { 2 })
@@ -203,7 +209,7 @@ fun MusicApp(openRequest: Int = 0) {
     BackHandler(enabled = state.showCharts && !state.showAlbum && !state.showRanking) { state.closeCharts() }
     BackHandler(enabled = state.showRanking && !state.showAlbum) { state.closeRanking() }
     BackHandler(enabled = state.showSettings && !state.showRanking) { state.closeSettings() }
-    BackHandler(enabled = state.showLibrary) { state.closeLibrary() }
+    // 音源库的返回交给 FathomPageLayer 的预测性返回：这里再注册会抢在它前面把预览吞掉
     BackHandler(enabled = state.showPlayer && !state.showSettings && !state.showRanking) { state.closePlayer() }
     BackHandler(enabled = state.showQueue) { state.closeQueue() }
 
@@ -218,6 +224,7 @@ fun MusicApp(openRequest: Int = 0) {
             fontScale = baseDensity.fontScale * state.fontScale
         ),
         LocalFathomBackdrop provides backdrop,
+        LocalFathomGlassMenu provides glassMenu,
     ) {
         Box(Modifier.fillMaxSize()) {
             // 录区这一层没变：只是给玻璃组件一个共同上下文，画什么已经不影响取像。
@@ -314,6 +321,8 @@ fun MusicApp(openRequest: Int = 0) {
 
             // 抽屉/弹窗仍画在内容层之后：玻璃要压在下层画面之上才对，压在自己身上没有意义。
             AppOverlays(state = state)
+            // 行三点菜单的玻璃面板：压在抽屉/弹窗之上，点外面收起
+            FathomGlassMenuHost(state = glassMenu, modifier = Modifier.fillMaxSize())
         }
     }
 }
@@ -350,9 +359,10 @@ private fun MusicSheet(visible: Boolean, onDismiss: () -> Unit, content: @Compos
     FathomBottomDrawer(
         visible = visible,
         onDismiss = onDismiss,
+        // 返回手势按住时面板跟着往下让、松手才退，和整页子页面同一口径
+        predictiveBack = onDismiss,
         heightFraction = 0.55f,
         host = FathomGlassHost.Aura,
-        blurRadius = FathomGlass.auraSheetBlurRadius,
         widthFraction = if (isTablet) 0.5f else null,
         scrimAlpha = 0.12f,
         edgeShadow = false,
@@ -432,8 +442,13 @@ private fun BoxScope.AppOverlays(state: AppState) {
         LoginDialog(state)
     }
 
-    // 音源库（含音源管理）：整页浮在最上层，从设置抽屉进入，不占底部两页的翻页
-    if (state.showLibrary) {
+    // 音源库（含音源管理）是整页子页面：从右侧滑入、返回滑出，
+    // 按住返回由组件库页面层画「缩纸卡、露底页」的预览；整页玻璃自己铺底，所以不垫实色。
+    FathomPageLayer(
+        visible = state.showLibrary,
+        predictiveBack = { state.closeLibrary() },
+        background = null,
+    ) {
         // 整页也是一块玻璃：系统原生 backdrop 把下面的播放页/发现页糊掉，
         // 页面自己不铺实心底，卡片再在这层玻璃上叠自己的薄玻璃。
         // 底面是封面光晕的深色画面：按宿主口径走（Aura：整块白雾 + 40dp 模糊），
@@ -448,6 +463,8 @@ private fun BoxScope.AppOverlays(state: AppState) {
             host = FathomGlassHost.Aura,
             tint = FathomColors.PanelDark,
             tintAlpha = 0.3f,
+            // 整页子页面不描边：返回预览缩成圆角纸卡时，四边描线会跟着变成一圈框
+            rim = FathomRim.None,
             // 整页也是玻璃背板：音源库里的卡片、按钮跟着切玻璃
             panel = true,
         ) {
@@ -456,31 +473,20 @@ private fun BoxScope.AppOverlays(state: AppState) {
     }
 
     state.crashReport?.let { report ->
-        Dialog(onDismissRequest = { state.clearCrashReport() }) {
-            FathomCard(solid = true) {
-                Column(Modifier.padding(FathomSpace.lg)) {
-                    Text(
-                        "上次崩溃",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = FathomColors.White
-                    )
-                    Spacer(Modifier.height(FathomSpace.sm))
-                    Text(
-                        report.lineSequence().take(12).joinToString("\n"),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = FathomColors.Muted
-                    )
-                    Spacer(Modifier.height(FathomSpace.md))
-                    FathomButton(
-                        text = "关闭",
-                        onClick = { state.clearCrashReport() },
-                        size = FathomButtonSize.Small,
-                        tone = FathomButtonTone.Transparent,
-                        modifier = Modifier.align(Alignment.End)
-                    )
-                }
-            }
-        }
+        FathomDialog(
+            onDismiss = { state.clearCrashReport() },
+            title = "上次崩溃",
+            content = {
+                Text(
+                    report.lineSequence().take(12).joinToString("\n"),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = FathomColors.Muted
+                )
+            },
+            confirm = FathomDialogAction("关闭", tone = FathomButtonTone.Transparent) {
+                state.clearCrashReport()
+            },
+        )
     }
 
     FathomNoticeHost(
@@ -756,45 +762,24 @@ fun CollapseButton(onClick: () -> Unit) {
 private fun ImportDialog(importing: Boolean, onDismiss: () -> Unit, onImport: (String) -> Unit) {
     val linkState = rememberTextFieldState("")
     val link = linkState.text.toString()
-    Dialog(onDismissRequest = onDismiss) {
-        FathomCard(solid = true) {
-            Column(Modifier.fillMaxWidth().padding(FathomSpace.lg)) {
-                Text(
-                    "导入歌单",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = FathomColors.White
-                )
-                Spacer(Modifier.height(FathomSpace.sm))
-                FathomInput(
-                    state = linkState,
-                    placeholder = "粘贴网易云歌单链接或 ID",
-                    maxLines = 1,
-                    fade = false,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(FathomSpace.md))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(FathomSpace.sm)
-                ) {
-                    Spacer(Modifier.weight(1f))
-                    FathomButton(
-                        text = "取消",
-                        onClick = onDismiss,
-                        size = FathomButtonSize.Small,
-                        tone = FathomButtonTone.Transparent
-                    )
-                    FathomButton(
-                        text = if (importing) "导入中…" else "导入",
-                        onClick = { onImport(link.trim()) },
-                        size = FathomButtonSize.Small,
-                        tone = FathomButtonTone.Primary,
-                        enabled = link.isNotBlank() && !importing
-                    )
-                }
-            }
-        }
-    }
+    FathomDialog(
+        onDismiss = onDismiss,
+        title = "导入歌单",
+        content = {
+            FathomInput(
+                state = linkState,
+                placeholder = "粘贴网易云歌单链接或 ID",
+                maxLines = 1,
+                fade = false,
+                modifier = Modifier.fillMaxWidth()
+            )
+        },
+        confirm = FathomDialogAction(
+            label = if (importing) "导入中…" else "导入",
+            enabled = link.isNotBlank() && !importing,
+        ) { onImport(link.trim()) },
+        cancel = FathomDialogAction("取消", tone = FathomButtonTone.Transparent, onClick = onDismiss),
+    )
 }
 
 
@@ -1241,79 +1226,63 @@ private fun LoginDialog(state: AppState) {
         }
     }
     LaunchedEffect(Unit) { state.stopQrLogin() }
-    Dialog(onDismissRequest = { state.closeLogin() }) {
-        FathomCard(solid = true) {
-            Column(Modifier.fillMaxWidth().padding(FathomSpace.lg)) {
-                Text(
-                    "登录网易云音乐",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = FathomColors.White
+    FathomDialog(
+        onDismiss = { state.closeLogin() },
+        title = "登录网易云音乐",
+        content = {
+            // 两个页签交给组件库的分段选择，不再手写两行 ``Text + pressClick``
+            FathomSegmented(
+                items = listOf("网页登录", "手机号登录"),
+                selected = if (tab == 0) "网页登录" else "手机号登录",
+                onSelect = { tab = if (it == "网页登录") 0 else 1 }
+            )
+            Spacer(Modifier.height(FathomSpace.md))
+            if (tab == 0) {
+                WebLoginView(state)
+            } else {
+                FathomInput(
+                    state = phoneState,
+                    placeholder = "手机号",
+                    maxLines = 1,
+                    fade = false,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(FathomSpace.md))
-                // 两个页签交给组件库的分段选择，不再手写两行 ``Text + pressClick``
-                FathomSegmented(
-                    items = listOf("网页登录", "手机号登录"),
-                    selected = if (tab == 0) "网页登录" else "手机号登录",
-                    onSelect = { tab = if (it == "网页登录") 0 else 1 }
-                )
-                Spacer(Modifier.height(FathomSpace.md))
-                if (tab == 0) {
-                    WebLoginView(state)
-                } else {
+                Spacer(Modifier.height(FathomSpace.sm))
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     FathomInput(
-                        state = phoneState,
-                        placeholder = "手机号",
+                        state = codeState,
+                        placeholder = "验证码",
                         maxLines = 1,
                         fade = false,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.height(FathomSpace.sm))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        FathomInput(
-                            state = codeState,
-                            placeholder = "验证码",
-                            maxLines = 1,
-                            fade = false,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Spacer(Modifier.width(FathomSpace.xs))
-                        FathomButton(
-                            text = if (state.loginSending) "发送中…" else "获取验证码",
-                            onClick = { state.sendLoginCode(phone) },
-                            size = FathomButtonSize.Small,
-                            tone = FathomButtonTone.Secondary,
-                            enabled = !state.loginSending
-                        )
-                    }
-                    state.loginError?.let {
-                        Spacer(Modifier.height(FathomSpace.sm))
-                        Text(
-                            it,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = FathomColors.Red
-                        )
-                    }
-                    Spacer(Modifier.height(FathomSpace.md))
+                    Spacer(Modifier.width(FathomSpace.xs))
                     FathomButton(
-                        text = if (state.loginBusy) "登录中…" else "登录",
-                        onClick = { state.doLogin(phone, code) },
-                        size = FathomButtonSize.Medium,
-                        tone = FathomButtonTone.Primary,
-                        enabled = !state.loginBusy,
-                        modifier = Modifier.align(Alignment.End)
+                        text = if (state.loginSending) "发送中…" else "获取验证码",
+                        onClick = { state.sendLoginCode(phone) },
+                        size = FathomButtonSize.Small,
+                        tone = FathomButtonTone.Secondary,
+                        enabled = !state.loginSending
                     )
                 }
-                Spacer(Modifier.height(FathomSpace.sm))
-                FathomButton(
-                    text = "取消",
-                    onClick = { state.closeLogin() },
-                    size = FathomButtonSize.Small,
-                    tone = FathomButtonTone.Transparent,
-                    modifier = Modifier.align(Alignment.End)
-                )
+                state.loginError?.let {
+                    Spacer(Modifier.height(FathomSpace.sm))
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = FathomColors.Red
+                    )
+                }
             }
-        }
-    }
+        },
+        confirm = FathomDialogAction(
+            label = if (state.loginBusy) "登录中…" else "登录",
+            enabled = !state.loginBusy,
+        ) { state.doLogin(phone, code) },
+        cancel = FathomDialogAction("取消", tone = FathomButtonTone.Transparent) {
+            state.closeLogin()
+        },
+    )
 }
 
 /** 网易云网页登录：官方页面在 App 内跑，登好之后从 CookieManager 取登录态。 */

@@ -340,7 +340,7 @@ class AppState(private val context: Context) {
         playIntent = false
         playing = false
         prefs.edit().putBoolean("play_intent", savedIntent).apply()
-        runCatching { player.pause() }
+        runCatching { PlayerHolder.fadeOutPause(player) }
     }
     var positionMs by mutableLongStateOf(0L)
         private set
@@ -2044,6 +2044,8 @@ class AppState(private val context: Context) {
         PlayerHolder.startService(context)
         val item = mediaItem(Uri.parse(url), track)
         player.stop()
+        // 先静音，等 prepare 完真正出声的那一帧再淡入，切歌不会"啪"一下
+        PlayerHolder.armFadeIn(player)
         // 先落下播放意图再 prepare，避免暂停状态下 prepare 抢先起播一下
         player.playWhenReady = playIntent
         player.setMediaSource(plainSourceFactory.createMediaSource(item), true)
@@ -2076,6 +2078,7 @@ class AppState(private val context: Context) {
         PlayerHolder.startService(context)
         val item = mediaItem(Uri.fromFile(file), track)
         player.stop()
+        PlayerHolder.armFadeIn(player)
         player.playWhenReady = playIntent
         player.setMediaSource(plainSourceFactory.createMediaSource(item), true)
         player.prepare()
@@ -2175,20 +2178,26 @@ class AppState(private val context: Context) {
         // 已载入的媒体以播放器真实状态为准：通知栏/锁屏的暂停是直接调 player.pause()，
         // 不会回写 playIntent，只看 playIntent 会把“播放”点成“暂停”。
         val prepared = player.mediaItemCount > 0 && player.playbackState != Player.STATE_IDLE
-        val wantPause = if (prepared) player.isPlaying || player.playWhenReady else playIntent
+        // 淡出暂停还没落定时 player.isPlaying 仍为 true：这一下点按算恢复，
+        // 不能再按播放器真实状态判成暂停，否则连点两下会卡在暂停。
+        val wantPause = if (prepared) {
+            if (PlayerHolder.isPausing) false else player.isPlaying || player.playWhenReady
+        } else {
+            playIntent
+        }
         if (wantPause) {
             // 想放的时候点一下就是暂停：解析中、缓冲中、已经出声都同一个口径。
             // 解析继续进行，但准备完读到 playIntent=false 就不会自己响。
             setPlayIntent(false)
             playing = false
-            runCatching { player.pause() }
+            PlayerHolder.fadeOutPause(player)
             return
         }
         // 想放：有媒资就直接续播，没有就重新解析
         setPlayIntent(true)
         playing = true
         if (prepared) {
-            player.play()
+            PlayerHolder.fadeInPlay(player)
         } else {
             playJob?.cancel()
             playJob = scope.launch { resolveAndPlay(track) }
