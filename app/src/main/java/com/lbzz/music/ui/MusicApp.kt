@@ -726,7 +726,10 @@ private fun LikedSheetContent(state: AppState) {
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        TrackMenuButton(onInsertNext = { state.playNextTrack(track) })
+                        TrackMenuButton(
+                            onInsertNext = { state.playNextTrack(track) },
+                            track = track,
+                        )
                         Spacer(Modifier.width(8.dp))
                         Box(
                             Modifier

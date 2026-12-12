@@ -800,6 +800,7 @@ private fun TrackRow(
             onInsertNext = onPlayNext,
             liked = liked,
             onToggleLike = onToggleLike,
+            track = track,
         )
     }
 }

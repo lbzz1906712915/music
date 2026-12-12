@@ -16,6 +16,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.lbzz.guard.components.FathomButtonShape
 import com.lbzz.guard.components.FathomIconButtonSlot
@@ -24,6 +25,7 @@ import com.lbzz.guard.components.FathomMenuAlign
 import com.lbzz.guard.components.FathomMenuSide
 import com.lbzz.guard.components.FathomMenuItem
 import com.lbzz.guard.components.LocalFathomGlassMenu
+import com.lbzz.music.data.Track
 
 /**
  * 歌曲行右侧的三点选项菜单：点一下在按钮边上弹出紧凑小面板。
@@ -39,10 +41,13 @@ fun TrackMenuButton(
     onInsertNext: () -> Unit,
     liked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
+    /** 传了这首歌就在菜单里加一条「分享」，分享出去的是网易云链接。 */
+    track: Track? = null,
     tint: Color = Color.White.copy(alpha = 0.4f),
     modifier: Modifier = Modifier,
 ) {
     val pane = LocalFathomGlassMenu.current
+    val context = LocalContext.current
     val items = listOfNotNull(
         onToggleLike?.let { toggle ->
             FathomMenuItem(
@@ -51,6 +56,9 @@ fun TrackMenuButton(
             ) { toggle() }
         },
         FathomMenuItem("插入播放") { onInsertNext() },
+        track?.let { song ->
+            FathomMenuItem("分享") { shareNeteaseSong(context, song) }
+        },
     )
     var anchor by remember { mutableStateOf(Rect.Zero) }
     var menuOpen by remember { mutableStateOf(false) }

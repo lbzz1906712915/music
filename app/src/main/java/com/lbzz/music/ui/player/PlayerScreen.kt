@@ -102,6 +102,7 @@ import com.lbzz.music.ui.common.BarsLoading
 import com.lbzz.music.ui.common.CommentGlyph
 import com.lbzz.music.ui.common.NextGlyph
 import com.lbzz.music.ui.common.PlayGlyph
+import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.PlayPauseGlyph
 import com.lbzz.music.ui.common.PrevGlyph
 import com.lbzz.music.ui.common.renderCommentEmoji
@@ -828,7 +829,7 @@ private fun LyricsPane(
  *
  * 面板本身已经是玻璃（组件库 FathomBottomDrawer），这里不再铺底、不再画卡片：
  * 标题行只留标题 + 一枚统计胶囊，列表行走组件库的 FathomRow（序号并入副标题），
- * 空列表用 EmptyHint。行内不放按钮，操作全交给整行点击，和列表契约一致。
+ * 空列表用 EmptyHint。行内只放一颗三点菜单（收藏 / 插入播放 / 分享），整行点击照旧播放。
  */
 @Composable
 fun QueueSheet(state: AppState) {
@@ -903,7 +904,15 @@ fun QueueSheet(state: AppState) {
                         state.closeQueue()
                     },
                     // 单曲循环/随机重排、加歌删歌时整行平滑移动
-                    modifier = Modifier.animateItem()
+                    modifier = Modifier.animateItem(),
+                    trailing = {
+                        TrackMenuButton(
+                            onInsertNext = { state.playNextTrack(item) },
+                            liked = item.id in state.likedIds,
+                            onToggleLike = { state.toggleLikeTrack(item) },
+                            track = item,
+                        )
+                    },
                 )
             }
         }

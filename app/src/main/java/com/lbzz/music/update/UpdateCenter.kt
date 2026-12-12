@@ -37,14 +37,20 @@ sealed interface UpdateState {
 /**
  * 检查更新与下载安装的入口（用户 2026-11-14 定：不做二次确认，点一下就直接下）。
  *
- * 与方寸的区别：聆本身不连守护，没有可复用的已解析地址，只能把下载地址写死成常量。
- * 代价是电脑换 IP / 隧道换地址后，这个 App 自己就没法更新了，只能手动装一次新版
- * （用户已知并接受）。局域网在前：在家直连快，出门才走隧道。
+ * 与方寸的区别：聆本身不连守护，没有可复用的已解析地址，只能写死兜底基址。
+ * 但守护的 /dl/versions.json 自带 tunnel 字段（现读 frpc 的 serverAddr），
+ * 在家取到清单时顺手落盘：之后出门走新隧道，节点再换也只影响"没在家更新过"的新装。
  */
 object UpdateCenter {
 
-    /** 候选基址：局域网优先，隧道兜底。地址变了就得重装一次新版。 */
-    private val bases = listOf("http://192.168.1.65:8888", "http://8.137.213.214:16178")
+    private const val PREFS = "music_update"
+    private const val KEY_TUNNEL = "tunnelBase"
+
+    /** 电脑的家用地址，端口固定 8888，不随隧道节点变化。 */
+    private const val LAN_BASE = "http://192.168.1.65:8888"
+
+    /** 兜底隧道：与 Core/state/frpc/frpc-mac.toml 的 serverAddr 对齐（换节点后只救新装）。 */
+    private const val DEFAULT_TUNNEL = "http://39.104.66.49:16178"
 
     var state by mutableStateOf<UpdateState>(UpdateState.Idle)
         private set
@@ -95,10 +101,21 @@ object UpdateCenter {
                 val (code, name) = installed(app)
                 var item: UpdateItem? = null
                 var lastError: Exception? = null
-                for (base in bases) {
+                var tunnel = tunnelBase(app)
+                val bases = mutableListOf(LAN_BASE, tunnel)
+                var i = 0
+                while (i < bases.size && item == null) {
+                    val base = bases[i++]
                     try {
-                        item = fetchItem(base, app.packageName)
-                        if (item != null) break
+                        val manifest = fetchManifest(base, app.packageName)
+                        manifest.tunnel?.let { next ->
+                            if (next != tunnel) {
+                                tunnel = next
+                                saveTunnel(app, next)
+                                if (next !in bases) bases.add(next)
+                            }
+                        }
+                        item = manifest.item
                     } catch (e: Exception) {
                         lastError = e
                     }
@@ -124,28 +141,46 @@ object UpdateCenter {
         }
     }
 
-    private fun fetchItem(base: String, packageName: String): UpdateItem? {
+    /** 当前该用的隧道基址：在家刷新过的缓存优先，没有才用兜底常量。 */
+    private fun tunnelBase(context: Context): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_TUNNEL, null)
+            ?.trim()?.trimEnd('/')
+            ?.takeIf { it.startsWith("http") }
+            ?: DEFAULT_TUNNEL
+
+    private fun saveTunnel(context: Context, base: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit().putString(KEY_TUNNEL, base).apply()
+    }
+
+    /** 清单里除了本 App 的条目，还带守护现读的隧道基址（tunnel），用来跟着节点走。 */
+    private data class Manifest(val item: UpdateItem?, val tunnel: String?)
+
+    private fun fetchManifest(base: String, packageName: String): Manifest {
         val conn = (URL("$base/dl/versions.json").openConnection() as HttpURLConnection).apply {
             connectTimeout = 4000
             readTimeout = 6000
         }
         try {
             if (conn.responseCode !in 200..299) error("版本清单读不到（HTTP ${conn.responseCode}）")
-            val items = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
-                .optJSONArray("items") ?: return null
+            val root = JSONObject(conn.inputStream.bufferedReader().use { it.readText() })
+            val tunnel = root.optString("tunnel").trim().trimEnd('/')
+                .takeIf { it.startsWith("http") }
+            val items = root.optJSONArray("items") ?: return Manifest(null, tunnel)
             for (i in 0 until items.length()) {
                 val o = items.optJSONObject(i) ?: continue
                 if (o.optString("packageName") != packageName) continue
                 val rawUrl = o.optString("url")
-                return UpdateItem(
+                return Manifest(UpdateItem(
                     versionCode = o.optLong("versionCode"),
                     versionName = o.optString("versionName"),
                     url = if (rawUrl.startsWith("http")) rawUrl else base + rawUrl,
                     size = o.optLong("size"),
                     sha256 = o.optString("sha256"),
-                )
+                ), tunnel)
             }
-            return null
+            return Manifest(null, tunnel)
         } finally {
             conn.disconnect()
         }

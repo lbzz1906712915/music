@@ -155,6 +155,7 @@ fun AlbumScreen(state: AppState, onClose: () -> Unit) {
                         onInsertNext = { state.playNextTrack(track) },
                         liked = track.id in state.likedIds,
                         onToggleLike = { state.toggleLikeTrack(track) },
+                        track = track,
                     )
                 }
             }
