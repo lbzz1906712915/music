@@ -123,6 +123,33 @@ object SearchApi {
         return out.sortedWith(compareByDescending<AlbumItem> { it.publishTime > 0 }.thenByDescending { it.publishTime })
     }
 
+    /**
+     * 某位歌手的全部专辑（不含同名合辑、翻唱集）。
+     * 关键词搜专辑只会按名字匹配，搜歌手名时会把别人拿这个名字发的专辑也带出来。
+     */
+    fun artistAlbums(artistId: String, limit: Int = 100): List<AlbumItem> {
+        if (artistId.isBlank()) return emptyList()
+        val body = get("https://music.163.com/api/artist/albums/$artistId?limit=$limit&offset=0")
+            ?: return emptyList()
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return emptyList()
+        val arr = root.optJSONArray("hotAlbums") ?: return emptyList()
+        val out = ArrayList<AlbumItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            out.add(
+                AlbumItem(
+                    id = o.optString("id"),
+                    name = o.optString("name").ifBlank { "未知专辑" },
+                    artist = o.optJSONObject("artist")?.optString("name").orEmpty(),
+                    coverUrl = coverUrl(o.optString("picUrl"), 200),
+                    publishTime = o.optLong("publishTime"),
+                )
+            )
+        }
+        // 接口按发行时间倒序给，这里不重排，避免把“热门”顺序打乱
+        return out
+    }
+
     /** 搜歌手：结果页第一条用它。cloudsearch 比老接口稳，老接口连打会 405。 */
     fun artists(keyword: String, limit: Int = 5): List<ArtistItem> {
         val q = URLEncoder.encode(keyword, "UTF-8")

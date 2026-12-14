@@ -1127,6 +1127,7 @@ private fun AccountHeader(state: AppState) {
     // 同步状态就写在昵称下面这一行，不再单独占一块
     val status = when {
         !state.loggedIn -> "登录后使用网易云每日推荐，并同步收藏"
+        state.loginExpired -> "网易云登录已失效，点这里重新登录"
         state.syncingLikes -> "正在同步收藏…"
         state.syncSummary.startsWith("同步失败") -> state.syncSummary
         state.syncSummary.isNotBlank() -> "已同步完成"
@@ -1179,7 +1180,10 @@ private fun AccountHeader(state: AppState) {
                 color = if (state.syncingLikes) FathomColors.White.copy(alpha = 0.4f) else AppColor.Accent,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .pressClick(enabled = !state.syncingLikes) { state.syncLikedFromAccount() }
+                    .pressClick(enabled = !state.syncingLikes) {
+                        // 登录失效时同步会把匿名读到的公开收藏当成成功，这里直接引到重新登录
+                        if (state.loginExpired) state.openLogin() else state.syncLikedFromAccount()
+                    }
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             )
             Text(

@@ -50,7 +50,7 @@ object UpdateCenter {
     private const val LAN_BASE = "http://192.168.1.65:8888"
 
     /** 兜底隧道：与 Core/state/frpc/frpc-mac.toml 的 serverAddr 对齐（换节点后只救新装）。 */
-    private const val DEFAULT_TUNNEL = "http://39.104.66.49:16178"
+    private const val DEFAULT_TUNNEL = "http://8.137.212.122:16178"
 
     var state by mutableStateOf<UpdateState>(UpdateState.Idle)
         private set

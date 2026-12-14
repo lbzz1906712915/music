@@ -1000,18 +1000,36 @@ class AppState(private val context: Context) {
             if (!silent) showToast("先登录网易云")
             return null
         }
+        if (loginExpired || SearchApi.authFailed) {
+            // 失效的 cookie 不能再去同步：不动本地收藏，只提示重新登录
+            loginExpired = true
+            syncSummary = "同步失败：网易云登录已失效，重新登录"
+            lastSyncOk = false
+            if (!silent) showToast("网易云登录已失效，重新登录")
+            return null
+        }
         if (syncingLikes) return null
         syncingLikes = true
         lastSyncOk = false
         if (!silent) showToast("正在同步网易云收藏…")
         return scope.launch {
-            // 老版本登录的没存 uid，这里补一次
-            if (accountUid.isBlank()) {
-                val info = withContext(Dispatchers.IO) {
-                    runCatching { SearchApi.accountInfo() }.getOrNull()
-                }
-                if (info != null) applyAccountInfo(info)
+            // 收藏列表匿名也可能读得到公开歌单，凭它判断不了 cookie 死活；
+            // 先用账号接口验一次登录，顺便补上老版本没存的 uid。
+            val info = withContext(Dispatchers.IO) {
+                runCatching { SearchApi.accountInfo() }.getOrNull()
             }
+            if (info == null) {
+                syncingLikes = false
+                loginExpired = SearchApi.authFailed
+                syncSummary = if (loginExpired) {
+                    "同步失败：网易云登录已失效，重新登录"
+                } else {
+                    "同步失败：没连上网易云，稍后再试"
+                }
+                if (!silent) showToast(syncSummary)
+                return@launch
+            }
+            applyAccountInfo(info)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val pid = SearchApi.likedPlaylistId(accountUid)
@@ -1023,6 +1041,12 @@ class AppState(private val context: Context) {
                 }.getOrDefault(emptyList())
             }
             syncingLikes = false
+            if (SearchApi.authFailed) {
+                loginExpired = true
+                syncSummary = "同步失败：网易云登录已失效，重新登录"
+                if (!silent) showToast(syncSummary)
+                return@launch
+            }
             if (result.isEmpty()) {
                 if (!silent) {
                     syncSummary = "同步失败：没拉到网易云收藏，稍后再试"
@@ -1052,12 +1076,13 @@ class AppState(private val context: Context) {
                 }
             }
             val uploadedIds = mutableSetOf<String>()
+            var uploadFailed = 0
             toUpload.forEach { track ->
                 val error = withContext(Dispatchers.IO) {
                     runCatching { SearchApi.setSongLike(track.songId, true, accountLikedPlaylistId) }
                         .getOrElse { "异常" }
                 }
-                if (error == null) uploadedIds.add(track.id)
+                if (error == null) uploadedIds.add(track.id) else uploadFailed++
             }
             likedIds = ids
             // 新收藏顺序：先摘掉已经在别处取消的，再把云端拿到的陌生曲目按“更早收藏”接到末尾
@@ -1068,9 +1093,23 @@ class AppState(private val context: Context) {
             saveLikedOrder()
             saveLikedLibrary()
             prefs.edit().putStringSet("liked_synced", accountIds + uploadedIds).apply()
-            lastSyncOk = true
-            syncSummary = "已同步完成"
-            prefs.edit().putString("ne_sync_summary", syncSummary).apply()
+            // 收藏能不能写上网易云是同步成没成的判据：写全被拒时不能报“已同步完成”
+            when {
+                SearchApi.authFailed -> {
+                    loginExpired = true
+                    lastSyncOk = false
+                    syncSummary = "同步失败：网易云登录已失效，重新登录"
+                }
+                uploadFailed > 0 -> {
+                    lastSyncOk = false
+                    syncSummary = "同步失败：$uploadFailed 首收藏没传上网易云"
+                }
+                else -> {
+                    lastSyncOk = true
+                    syncSummary = "已同步完成"
+                }
+            }
+            if (lastSyncOk) prefs.edit().putString("ne_sync_summary", syncSummary).apply()
             if (!silent) showToast(syncSummary)
         }
     }
@@ -1080,7 +1119,7 @@ class AppState(private val context: Context) {
      * 补完还失败就等下回打开，不打扰用户。
      */
     fun autoSyncOnLaunch() {
-        if (!loggedIn) return
+        if (!loggedIn || loginExpired) return
         scope.launch {
             delay(1_500)
             val first = syncLikedFromAccount(silent = true) ?: return@launch
@@ -1106,6 +1145,9 @@ class AppState(private val context: Context) {
             if (csrf.isNotBlank()) append("; __csrf=").append(csrf)
         }
         prefs.edit().putString("ne_cookie", SearchApi.cookie).apply()
+        // 换了新 cookie：之前记下的失效标记不能留着，否则同步会被自己挡住
+        SearchApi.authFailed = false
+        loginExpired = false
         loginNickname = prefs.getString("ne_nick", "").orEmpty().ifBlank { "网易云用户" }
         loginAvatar = prefs.getString("ne_avatar", "").orEmpty()
         runCatching { android.webkit.CookieManager.getInstance().flush() }
@@ -1155,6 +1197,8 @@ class AppState(private val context: Context) {
                     802 -> qrStatus = "已扫码，请在手机上确认"
                     803 -> {
                         // 先落地登录态并关掉弹窗，昵称头像后台补，别让界面卡住
+                        SearchApi.authFailed = false
+                        loginExpired = false
                         loginNickname = prefs.getString("ne_nick", "").orEmpty().ifBlank { "网易云用户" }
                         loginAvatar = prefs.getString("ne_avatar", "").orEmpty()
                         prefs.edit().putString("ne_cookie", SearchApi.cookie).apply()
@@ -1208,6 +1252,8 @@ class AppState(private val context: Context) {
             }
             loginNickname = result.nickname
             loginAvatar = result.avatar
+            SearchApi.authFailed = false
+            loginExpired = false
             prefs.edit()
                 .putString("ne_cookie", SearchApi.cookie)
                 .putString("ne_nick", result.nickname)
@@ -1222,8 +1268,13 @@ class AppState(private val context: Context) {
 
     fun logout() {
         SearchApi.cookie = ""
+        SearchApi.authFailed = false
         loginNickname = ""
         loginAvatar = ""
+        loginExpired = false
+        syncSummary = ""
+        lastSyncOk = false
+        artistsLoadedFor = null
         prefs.edit()
             .remove("ne_cookie")
             .remove("ne_nick")
@@ -1458,21 +1509,35 @@ class AppState(private val context: Context) {
 
     /** 专辑只在切到“专辑”页签时才请求，避免每次搜索都多打一次接口。 */
     fun ensureAlbums() {
-        val query = searchQuery
+        val query = searchQuery.trim()
         if (query.isBlank() || query == albumsFor) return
         if (SearchApi.coolingDown) return
         albumsFor = query
         albumsJob?.cancel()
         albumsJob = scope.launch {
             albumsLoading = true
+            // 搜的就是歌手名：等歌手结果回来，只列这位歌手的专辑。
+            // 按名字搜专辑会把别人用这个名字发的合辑排在前面，不是用户要的。
+            if (artistsFor == query) artistsJob?.join()
+            val matched = if (artistsFor == query) {
+                searchedArtists.firstOrNull { sameName(it.name, query) }
+            } else {
+                null
+            }
             val list = withContext(Dispatchers.IO) {
-                runCatching { SearchApi.albums(query) }.getOrDefault(emptyList())
+                runCatching {
+                    if (matched != null) SearchApi.artistAlbums(matched.id) else SearchApi.albums(query)
+                }.getOrDefault(emptyList())
             }
             preloadCovers(list.map { it.coverUrl }, coverRowPx)
-            if (searchQuery == query) albums = list
+            if (searchQuery.trim() == query) albums = list
             albumsLoading = false
         }
     }
+
+    /** 歌手名只比字面（去掉空格、不分大小写）：带别的词的查询仍然走关键词搜专辑。 */
+    private fun sameName(left: String, right: String): Boolean =
+        left.filterNot { it.isWhitespace() }.equals(right.filterNot { it.isWhitespace() }, ignoreCase = true)
 
     /** 点歌手名：把发现页搜索词换成这个歌手。 */
     fun searchArtist(name: String) {
