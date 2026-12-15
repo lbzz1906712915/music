@@ -13,8 +13,8 @@ android {
         applicationId = "com.lbzz.music"
         minSdk = 26
         targetSdk = 34
-        versionCode = 7
-        versionName = "0.4.0.202612150818"
+        versionCode = 8
+        versionName = "0.4.0.202612150828"
     }
 
     buildTypes {
