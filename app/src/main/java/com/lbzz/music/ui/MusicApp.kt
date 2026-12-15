@@ -112,6 +112,7 @@ import com.lbzz.guard.components.FathomButtonSize
 import com.lbzz.guard.components.FathomButtonTone
 import com.lbzz.guard.components.FathomInput
 import com.lbzz.guard.components.SectionLabel
+import com.lbzz.guard.update.FathomUpdateCard
 import com.lbzz.guard.components.FathomDivider
 import com.lbzz.guard.components.FathomRow
 import com.lbzz.guard.components.FathomChipTone
@@ -144,8 +145,6 @@ import com.lbzz.guard.components.FathomSlider
 import com.lbzz.guard.components.FathomSpace
 import com.lbzz.guard.components.FathomToggleSwitch
 import com.lbzz.music.ui.theme.AppThemeChoice
-import com.lbzz.music.update.UpdateCenter
-import com.lbzz.music.update.UpdateState
 import com.lbzz.music.ui.common.pressClick
 import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
@@ -1038,79 +1037,12 @@ private fun DrawerCache(state: AppState) {
 }
 
 /**
- * 「版本 + 检查更新」：一行「版本 — 版本号」，整张卡点一下就检查。
- *
- * 口径（用户 2026-11-15 定）：卡片不写状态、不摆按钮；结果用屏幕下侧的提示条弹一句
- * （已是最新 / 失败原因 / 已下载），下载进度看通知栏。进页面时的旧状态不重复弹。
- * 已下载好再点卡片就交给系统安装器（后台时只能点通知，Android 10 起不许后台启动 Activity）。
+ * 「版本 + 检查更新」：卡片、状态机、下载服务都来自组件库（`guard.update`），
+ * 这里只把结果转成抽屉的提示条（用户 2026-12-15 定：更新功能全 App 统一）。
  */
 @Composable
 private fun DrawerUpdate(app: AppState) {
-    val context = LocalContext.current
-    val state = UpdateCenter.state
-    // 装机版本只取一次：装新包会整个进程重启，没必要每帧读 PackageManager
-    val versionName = remember { runCatching { UpdateCenter.installed(context).second }.getOrNull() ?: "-" }
-
-    // 通知栏进度要 POST_NOTIFICATIONS（Android 13+，启动时已申请过）。
-    // 这里兜底：当初拒了，第一次点检查时再问一次，拒了也照下——只是看不到进度。
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { UpdateCenter.check(context) }
-    fun onCheck() {
-        val needPermission = Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-            PackageManager.PERMISSION_GRANTED
-        if (needPermission) permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        else UpdateCenter.check(context)
-    }
-
-    fun activate() {
-        val message = when (state) {
-            is UpdateState.Checking -> "正在检查更新…"
-            is UpdateState.Downloading -> "正在下载，进度看通知栏"
-            else -> null
-        }
-        if (message != null) {
-            app.showToast(message)
-            return
-        }
-        if (state is UpdateState.Ready && UpdateCenter.installReady(context)) return
-        onCheck()
-    }
-
-    // 检查结果统一走底部提示条（AppState 那套）；进页面时已经是这个状态就不再弹一遍
-    var lastHandled by remember { mutableStateOf<UpdateState>(state) }
-    LaunchedEffect(state) {
-        if (state === lastHandled) return@LaunchedEffect
-        lastHandled = state
-        val message = when (state) {
-            is UpdateState.Latest -> "已是最新版本 ${state.versionName}"
-            is UpdateState.Failed -> state.message
-            is UpdateState.Ready ->
-                if (UpdateCenter.foreground) "已下载，正在安装" else "已下载，点通知栏安装"
-            else -> null
-        }
-        if (message != null) app.showToast(message)
-    }
-
-    SettingsCard(onClick = ::activate) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 44.dp)
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text("版本", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.88f))
-            Spacer(Modifier.weight(1f))
-            Text(
-                versionName,
-                style = MaterialTheme.typography.bodySmall,
-                fontWeight = FontWeight.Medium,
-                color = FathomColors.White.copy(alpha = 0.55f)
-            )
-        }
-    }
+    FathomUpdateCard(onNotice = { app.showToast(it) })
 }
 
 private fun formatBytes(bytes: Long): String = when {

@@ -15,7 +15,7 @@ import androidx.core.view.WindowCompat
 import com.lbzz.music.ui.MusicApp
 import com.lbzz.music.ui.theme.AppThemeStore
 import com.lbzz.music.ui.theme.MusicTheme
-import com.lbzz.music.update.UpdateCenter
+import com.lbzz.guard.update.UpdateCenter
 import com.lbzz.guard.components.FathomFonts
 
 class MainActivity : ComponentActivity() {

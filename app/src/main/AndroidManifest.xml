@@ -54,22 +54,6 @@
             android:exported="false"
             android:foregroundServiceType="mediaPlayback" />
 
-        <!-- 检查更新：前台服务挂着通知栏进度，取消按钮也靠它接收 -->
-        <service
-            android:name=".update.UpdateService"
-            android:exported="false"
-            android:foregroundServiceType="dataSync" />
-
-        <!-- 安装包交给系统安装器：缓存目录里的 APK 经 FileProvider 给临时读权限 -->
-        <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
-            <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
-        </provider>
     </application>
 
 </manifest>

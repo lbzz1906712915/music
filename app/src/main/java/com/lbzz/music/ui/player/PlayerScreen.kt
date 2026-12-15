@@ -30,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -503,10 +502,7 @@ private fun PlayerControls(
                             )
                         }
                     }
-                    // 评论：数字放在气泡框体正中间（图标是完整气泡，不再开缺口）。
-                    // 框体中心在 24 单元视口的 (12, 11.25)，图标中心是 (12, 12)：
-                    // 图标按 32dp 显示时 1 单元 = 1.33dp，数字往上挪 1dp 就正中。
-                    val commentCount = formatBadge(state.commentBadge)
+                    // 评论：只留气泡图标，数字不压在图标里（总数在评论面板标题栏）
                     Box(
                         Modifier
                             .size(actionEdge)
@@ -519,22 +515,6 @@ private fun PlayerControls(
                             modifier = Modifier.size(iconEdge).align(Alignment.Center),
                             tint = FathomColors.White.copy(alpha = 0.85f)
                         )
-                        if (commentCount.isNotEmpty()) {
-                            Text(
-                                commentCount,
-                                fontSize = with(density) { 9.dp.toSp() },
-                                fontWeight = FontWeight.SemiBold,
-                                color = FathomColors.White.copy(alpha = 0.85f),
-                                maxLines = 1,
-                                softWrap = false,
-                                // 比收藏那颗数字小一号、加粗：当角标用，不跟正文数抢
-                                modifier = Modifier
-                                    .align(Alignment.Center)
-                                    .offset(y = -1.dp)
-                                    // 万一比「999+」还长也不截断，往两边溢出去
-                                    .wrapContentWidth(Alignment.CenterHorizontally, unbounded = true)
-                            )
-                        }
                     }
                 }
             }
@@ -1039,17 +1019,6 @@ private fun formatCount(n: Int): String = when {
     n > 0 -> "$n"
     else -> ""
 }
-
-/**
- * 评论角标：最多三位，超过就压成 999（不带「+」）。
- * 字号固定不缩——三位数正好落在气泡内壁里，再长就会溢出框外。
- */
-private fun formatBadge(n: Int): String = when {
-    n >= 1_000 -> "999"
-    n > 0 -> "$n"
-    else -> ""
-}
-
 
 /** 自绘进度条：只有一条圆角轨道，没有滑块和竖线；点击/拖动都能跳转。 */
 @Composable
