@@ -1,20 +1,20 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
 android {
     namespace = "com.lbzz.music"
-    // 组件库（:gallery:components）按 36 编，消费方低于它会直接编译失败。
-    compileSdk = 36
+    // 组件库（:gallery:components）按 37.1 编，消费方低于它会直接编译失败。
+    compileSdk = 37
+    compileSdkMinor = 1
 
     defaultConfig {
         applicationId = "com.lbzz.music"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.4.0.202612150828"
+        versionCode = 15
+        versionName = "0.4.5.202612241530"
     }
 
     buildTypes {

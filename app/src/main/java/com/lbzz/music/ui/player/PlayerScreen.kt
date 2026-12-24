@@ -1,21 +1,16 @@
 package com.lbzz.music.ui.player
 
-import androidx.compose.foundation.Canvas
 import com.lbzz.music.ui.common.coverPalette
 import com.lbzz.music.ui.common.PaletteBackground
 import androidx.compose.runtime.produceState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.background
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -55,7 +50,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -69,7 +63,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -112,6 +105,7 @@ import com.lbzz.guard.components.FathomChip
 import com.lbzz.guard.components.FathomChipPadding
 import com.lbzz.guard.components.FathomColors
 import com.lbzz.guard.components.FathomRow
+import com.lbzz.guard.components.FathomSeekBar
 import com.lbzz.guard.components.FathomSpace
 import com.lbzz.guard.components.EmptyHint
 import androidx.compose.material3.MaterialTheme
@@ -519,10 +513,11 @@ private fun PlayerControls(
                 }
             }
             Spacer(Modifier.height(14.dp))
-            SeekBar(
-                positionMs = { state.positionMs },
-                durationMs = state.durationMs,
-                onSeek = { state.seekTo(it) }
+            FathomSeekBar(
+                progress = { state.positionMs.toFloat() / state.durationMs.coerceAtLeast(1L) },
+                onSeek = { state.seekTo((it * state.durationMs.coerceAtLeast(1L)).toLong()) },
+                color = FathomColors.White.copy(alpha = 0.92f),
+                trackColor = FathomColors.White.copy(alpha = 0.22f),
             )
             TimeRow(state, showLoading = state.resolving)
         }
@@ -1020,67 +1015,6 @@ private fun formatCount(n: Int): String = when {
     else -> ""
 }
 
-/** 自绘进度条：只有一条圆角轨道，没有滑块和竖线；点击/拖动都能跳转。 */
-@Composable
-private fun SeekBar(
-    positionMs: () -> Long,
-    durationMs: Long,
-    modifier: Modifier = Modifier,
-    onSeek: (Long) -> Unit,
-) {
-    val total = durationMs.coerceAtLeast(1L)
-    var widthPx by remember { mutableFloatStateOf(0f) }
-    // 播放器每 500ms 才更新一次位置，直接读会让整条进度条每 500ms 重组并硬跳一下。
-    // 这里用独立动画值把跳变补成匀速运动，而且只在绘制阶段读，进度前进不触发重组。
-    val shown = remember { Animatable(0f) }
-    LaunchedEffect(total) {
-        snapshotFlow { positionMs() }.collect { ms ->
-            val target = (ms.toFloat() / total).coerceIn(0f, 1f)
-            // 拖动/跳转这类大跨度直接到位，只有自然播放的小步进才补间
-            if (kotlin.math.abs(target - shown.value) > 0.15f) {
-                shown.snapTo(target)
-            } else {
-                shown.animateTo(target, tween(520, easing = LinearEasing))
-            }
-        }
-    }
-    fun seekAt(x: Float) {
-        if (widthPx <= 0f) return
-        onSeek((x / widthPx * total).toLong().coerceIn(0L, total))
-    }
-    Canvas(
-        modifier
-            .fillMaxWidth()
-            .height(22.dp)
-            .onSizeChanged { widthPx = it.width.toFloat() }
-            .pointerInput(total) {
-                detectTapGestures { seekAt(it.x) }
-            }
-            .pointerInput(total) {
-                detectHorizontalDragGestures(
-                    onDragStart = { seekAt(it.x) },
-                    onHorizontalDrag = { change, _ -> seekAt(change.position.x) }
-                )
-            }
-    ) {
-        val fraction = shown.value.coerceIn(0f, 1f)
-        val barHeight = 6.dp.toPx()
-        val top = (size.height - barHeight) / 2f
-        val radius = androidx.compose.ui.geometry.CornerRadius(barHeight / 2f)
-        drawRoundRect(
-            color = FathomColors.White.copy(alpha = 0.22f),
-            topLeft = Offset(0f, top),
-            size = androidx.compose.ui.geometry.Size(size.width, barHeight),
-            cornerRadius = radius
-        )
-        drawRoundRect(
-            color = FathomColors.White.copy(alpha = 0.92f),
-            topLeft = Offset(0f, top),
-            size = androidx.compose.ui.geometry.Size(size.width * fraction, barHeight),
-            cornerRadius = radius
-        )
-    }
-}
 
 
 /** 进度时间单独成组件：只有这一小块随进度重组，播放页主体不跟着动。 */

@@ -68,8 +68,10 @@ import com.lbzz.guard.components.FathomInput
 import com.lbzz.guard.components.FathomButtonTone
 import com.lbzz.guard.components.FathomButtonSize
 import com.lbzz.guard.components.FathomButton
-import com.lbzz.guard.components.FathomGlass
 import com.lbzz.guard.components.FathomGlassSurface
+import com.lbzz.guard.components.FathomTopBar
+import com.lbzz.guard.components.LocalFathomBackdrop
+import com.lbzz.guard.components.fathomBackdropSource
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -114,46 +116,37 @@ fun MusicPage(
     } else {
         FathomColors.White.copy(alpha = 0.07f)
     }
-    val headerHeight by animateDpAsState(
-        targetValue = if (searching) 0.dp else 48.dp,
-        animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
-        label = "headerHeight"
-    )
-    val headerAlpha by animateFloatAsState(
-        targetValue = if (searching) 0f else 1f,
-        animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
-        label = "headerAlpha"
-    )
     Column(
         Modifier
             .fillMaxSize()
-            .statusBarsPadding()
     ) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(headerHeight)
-                .clipToBounds()
-        ) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .padding(start = 16.dp, end = 8.dp)
-                    .graphicsLayer { alpha = headerAlpha },
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text("聆", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FathomColors.White)
-                Spacer(Modifier.weight(1f))
-                Box(
+        if (!searching) {
+            FathomTopBar {
+                Row(
                     Modifier
-                        .size(40.dp)
-                        .pressClick(onClick = onOpenSettings),
-                    contentAlignment = Alignment.Center
+                        .fillMaxWidth()
+                        .padding(
+                            start = FathomSpace.pageEdge,
+                            top = FathomSpace.sm,
+                            end = FathomSpace.pageEdge,
+                            bottom = FathomSpace.md,
+                        ),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = FathomColors.White.copy(alpha = 0.62f))
+                    Text("聆", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FathomColors.White)
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .pressClick(onClick = onOpenSettings),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = FathomColors.White.copy(alpha = 0.62f))
+                    }
                 }
             }
+        } else {
+            Spacer(Modifier.statusBarsPadding())
         }
 
         SearchBar(
@@ -197,6 +190,7 @@ fun MusicPage(
  */
 @Composable
 private fun HomeFeed(state: AppState, isTablet: Boolean, bottomInset: androidx.compose.ui.unit.Dp) {
+    val pageBackdrop = LocalFathomBackdrop.current
     if (state.rankings.isEmpty() && state.rankingLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             BarsLoading()
@@ -228,7 +222,8 @@ private fun HomeFeed(state: AppState, isTablet: Boolean, bottomInset: androidx.c
         Modifier
             .fillMaxSize()
             .clipToBounds()
-            .fathomScrollEdgeFade(listState),
+            .fathomScrollEdgeFade(listState)
+            .then(if (pageBackdrop != null) Modifier.fathomBackdropSource(pageBackdrop) else Modifier),
         state = listState,
         // 底部留出播放条的位置：内容能一直滚到玻璃面板下面，被糊底压成雾
         contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = bottomInset + 28.dp)
@@ -351,6 +346,7 @@ private fun HomeFeed(state: AppState, isTablet: Boolean, bottomInset: androidx.c
 /** 单曲搜索结果：手机一行一首；平板两列并排，一屏多看一倍。 */
 @Composable
 private fun SongsResult(state: AppState, isTablet: Boolean, bottomInset: androidx.compose.ui.unit.Dp) {
+    val pageBackdrop = LocalFathomBackdrop.current
     if (state.searching) {
         Box(
             Modifier
@@ -383,7 +379,8 @@ private fun SongsResult(state: AppState, isTablet: Boolean, bottomInset: android
             .fillMaxWidth()
             .clipToBounds()
             // 滚到玻璃播放条下面的内容淡成透明，再被面板糊一层
-            .fathomScrollEdgeFade(listState),
+            .fathomScrollEdgeFade(listState)
+            .then(if (pageBackdrop != null) Modifier.fathomBackdropSource(pageBackdrop) else Modifier),
         state = listState,
         contentPadding = PaddingValues(bottom = bottomInset + 16.dp)
     ) {
@@ -479,6 +476,7 @@ private fun ArtistResultRow(state: AppState, artist: ArtistItem) {
 /** 专辑搜索结果：手机一行一张；平板两列并排。 */
 @Composable
 private fun AlbumsResult(state: AppState, isTablet: Boolean, bottomInset: androidx.compose.ui.unit.Dp) {
+    val pageBackdrop = LocalFathomBackdrop.current
     if (state.albumsLoading) {
         Box(
             Modifier
@@ -510,7 +508,8 @@ private fun AlbumsResult(state: AppState, isTablet: Boolean, bottomInset: androi
         Modifier
             .fillMaxWidth()
             .clipToBounds()
-            .fathomScrollEdgeFade(listState),
+            .fathomScrollEdgeFade(listState)
+            .then(if (pageBackdrop != null) Modifier.fathomBackdropSource(pageBackdrop) else Modifier),
         state = listState,
         contentPadding = PaddingValues(bottom = bottomInset + 16.dp)
     ) {
@@ -652,7 +651,6 @@ private fun ClearFieldButton(modifier: Modifier = Modifier, onClick: () -> Unit)
             .size(26.dp)
             .pressClick(pressedScale = 0.88f, onClick = onClick),
         shape = CircleShape,
-        blurRadius = FathomGlass.iconBlurRadius,
         // 透明玻璃：只模糊、不下雾，底下的字不会被盖成白块
         mistAlpha = 0f,
         fallback = FathomColors.White.copy(alpha = 0.12f),

@@ -169,8 +169,8 @@ fun SourceLibraryPage(state: AppState) {
                 contentPadding = PaddingValues(top = FathomSpace.sm, bottom = FathomSpace.xxl),
                 horizontalArrangement = Arrangement.spacedBy(FathomSpace.md),
                 // 折叠栏和它展开的卡片、卡片与卡片都是同一组的上下相邻元素，
-                // 统一取组内间距，避免折叠栏和第一条贴在一起
-                verticalArrangement = Arrangement.spacedBy(FathomSpace.groupGap)
+                // 统一取子页面列表标准间距，避免折叠栏和第一条贴在一起
+                verticalArrangement = Arrangement.spacedBy(FathomSpace.subPageList)
             ) {
                 item(span = { GridItemSpan(maxLineSpan) }, key = "installed") {
                     InstalledFold(

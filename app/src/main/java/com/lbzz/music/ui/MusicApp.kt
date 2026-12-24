@@ -214,8 +214,7 @@ fun MusicApp(openRequest: Int = 0) {
 
     // 全 App 字号：用字体倍率缩放所有 sp 文本，设置里可调
     val baseDensity = LocalDensity.current
-    // 根录区只用于往 CompositionLocal 里传一个上下文（原生 backdrop 生效后已不再录任何东西）。
-    // 保留它是为了让页面里的玻璃组件不必逐个传参，旧调用点也不用改。
+    // 页面录区：根上提供一次，被糊的背景/页面层挂 fathomBackdropSource（source 不能包住玻璃）。
     val backdrop = rememberFathomBackdrop()
     CompositionLocalProvider(
         LocalDensity provides Density(
@@ -226,12 +225,7 @@ fun MusicApp(openRequest: Int = 0) {
         LocalFathomGlassMenu provides glassMenu,
     ) {
         Box(Modifier.fillMaxSize()) {
-            // 录区这一层没变：只是给玻璃组件一个共同上下文，画什么已经不影响取像。
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .fathomBackdropSource(backdrop)
-            ) {
+            Box(Modifier.fillMaxSize()) {
                 // 两个页面共用同一份背景：切页只换内容，不重算也不重画背景
                 val pagePalette by produceState<List<Long>>(
                     initialValue = emptyList(),
@@ -253,6 +247,7 @@ fun MusicApp(openRequest: Int = 0) {
                             scaleX = 1.06f
                             scaleY = 1.06f
                         }
+                        .fathomBackdropSource(backdrop)
                 )
                 // 迷你播放条不再借 Scaffold 的底栏（组件库里没有 Scaffold）：
                 // 整层就是一个 Box，播放条浮在底部，页面按实测高度自己留出等高的空隙。
@@ -274,7 +269,7 @@ fun MusicApp(openRequest: Int = 0) {
                         when (page) {
                             // 播放页自己吃安全区（见 PlayerScreen），不吃底部播放条的高度，
                             // 否则迷你播放条出现/消失会顺带把播放控制区顶上去又掉下来。
-                            0 -> Box(Modifier.fillMaxSize()) {
+                            0 -> Box(Modifier.fillMaxSize().fathomBackdropSource(backdrop)) {
                                 PlayerScreen(
                                     state = state,
                                     onOpenSettings = { state.openSettings() },
@@ -349,7 +344,7 @@ private fun SystemBarTint(state: AppState, pagerState: PagerState) {
  * 单独成组件，这些状态变化时只重组这一块，不会带着两个页面和背景一起重组。
  */
 /**
- * 聆的抽屉口径（参数只有这一处）：55% 高、封面光晕底（整块白雾 + 40dp 模糊）、
+ * 聆的抽屉口径（参数只有这一处）：55% 高、封面光晕底（整块白雾 + 组件库统一模糊）、
  * 平板半宽居中、整屏压暗 12%、面板吃手势。抽屉本体走组件库 FathomBottomDrawer。
  */
 @Composable
@@ -448,18 +443,14 @@ private fun BoxScope.AppOverlays(state: AppState) {
         predictiveBack = { state.closeLibrary() },
         background = null,
     ) {
-        // 整页也是一块玻璃：系统原生 backdrop 把下面的播放页/发现页糊掉，
+        // 整页也是一块玻璃：Haze 把下面的播放页/发现页糊掉，
         // 页面自己不铺实心底，卡片再在这层玻璃上叠自己的薄玻璃。
-        // 底面是封面光晕的深色画面：按宿主口径走（Aura：整块白雾 + 40dp 模糊），
-        // 浓度由组件库按宿主算，页面不写死雾色。
+        // 底面是封面光晕的深色画面：按宿主口径走（Aura：整块白雾），浓度由组件库按宿主算。
         FathomGlassSurface(
             modifier = Modifier.fillMaxSize(),
             shape = RectangleShape,
-            // 整页玻璃要压住底下的封面光晕：组件库 40dp 那档是给半屏抽屉的，整屏面积下
-            // 底下的色块还是一团团亮光，字压不住（用户 2026-12-09 报「背景的光透进来，看不清」）。
-            // 模糊加到 90dp，再叠一层深色压底把光晕压退，白字才站得住。
-            blurRadius = 90.dp,
             host = FathomGlassHost.Aura,
+            // 整屏面积下光晕太亮，叠一层深色压底把光晕压退，统一模糊半径走组件库默认档
             tint = FathomColors.PanelDark,
             tintAlpha = 0.3f,
             // 整页子页面不描边：返回预览缩成圆角纸卡时，四边描线会跟着变成一圈框
