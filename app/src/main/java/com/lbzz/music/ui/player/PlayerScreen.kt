@@ -1,15 +1,22 @@
 package com.lbzz.music.ui.player
 
-import com.lbzz.music.ui.common.coverPalette
-import com.lbzz.music.ui.common.PaletteBackground
+import com.lbzz.guard.components.coverPalette
+import com.lbzz.guard.components.PaletteBackground
 import androidx.compose.runtime.produceState
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.DragInteraction
@@ -63,6 +70,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -86,11 +94,11 @@ import com.lbzz.music.data.LyricLine
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.CollapseButton
 import com.lbzz.music.data.CommentItem
-import com.lbzz.music.ui.common.CoverBlurBackground
-import com.lbzz.music.ui.common.CoverImage
+import com.lbzz.guard.components.CoverBlurBackground
+import com.lbzz.guard.components.CoverImage
 import com.lbzz.music.ui.common.SlowCommentFader
-import com.lbzz.music.ui.common.AvatarImage
-import com.lbzz.music.ui.common.BarsLoading
+import com.lbzz.guard.components.AvatarImage
+import com.lbzz.guard.components.BarsLoading
 import com.lbzz.music.ui.common.CommentGlyph
 import com.lbzz.music.ui.common.NextGlyph
 import com.lbzz.music.ui.common.PlayGlyph
@@ -206,13 +214,16 @@ fun PlayerScreen(
                             )
                         }
                     }
-                    if (!showCover && hasTranslation) {
-                        TranslationToggle(
-                            state = state,
-                            modifier = Modifier
-                                .align(Alignment.BottomEnd)
-                                .padding(end = 22.dp, bottom = 6.dp)
-                        )
+                    PlayerVisibility(
+                        visible = !showCover && hasTranslation,
+                        modifier = Modifier
+                            .align(Alignment.BottomEnd)
+                            .padding(end = 22.dp, bottom = 6.dp),
+                        enter = EnterFade,
+                        exit = ExitFade,
+                        label = "translationToggle"
+                    ) {
+                        TranslationToggle(state = state)
                     }
                 }
             }
@@ -296,13 +307,16 @@ private fun TabletPlayerBody(
                     fadeEdges = true,
                 )
             }
-            if (lyrics.any { it.translation.isNotBlank() }) {
-                TranslationToggle(
-                    state = state,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(end = 4.dp, bottom = 10.dp)
-                )
+            PlayerVisibility(
+                visible = lyrics.any { it.translation.isNotBlank() },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 4.dp, bottom = 10.dp),
+                enter = EnterFade,
+                exit = ExitFade,
+                label = "translationToggle"
+            ) {
+                TranslationToggle(state = state)
             }
         }
     }
@@ -330,39 +344,52 @@ private fun TabletCoverComments(state: AppState, running: Boolean) {
                 endColor = track.coverEnd,
             )
             Spacer(Modifier.height(14.dp))
-            if (comments.isNotEmpty()) {
-                SlowCommentFader(
-                    items = comments,
-                    running = running,
-                    lengthOf = { it.content.length }
-                ) { item ->
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(
-                            buildAnnotatedString {
-                                withStyle(SpanStyle(fontSize = 30.sp)) { append("“") }
-                                append(renderCommentEmoji(item.content))
-                                withStyle(SpanStyle(fontSize = 30.sp)) { append("”") }
-                            },
-                            fontSize = 18.sp,
-                            lineHeight = 31.sp,
-                            color = FathomColors.White.copy(alpha = 0.94f),
-                            maxLines = 7,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "来自${item.nickname}的评论",
-                            fontSize = 11.sp,
-                            color = FathomColors.White.copy(alpha = 0.55f)
-                        )
+            // 占位和评论各占一块、位置重叠：换内容时占位先淡出，评论晚 120ms 再淡入
+            Box(Modifier.fillMaxWidth()) {
+                PlayerVisibility(
+                    visible = comments.isEmpty(),
+                    exit = ExitFade,
+                    label = "noComment"
+                ) {
+                    Text(
+                        "还没有评论",
+                        fontSize = 12.sp,
+                        color = FathomColors.White.copy(alpha = 0.45f)
+                    )
+                }
+                PlayerVisibility(
+                    visible = comments.isNotEmpty(),
+                    enter = EnterAfterExit,
+                    exit = ExitFade,
+                    label = "tabletComments"
+                ) {
+                    SlowCommentFader(
+                        items = comments,
+                        running = running,
+                        lengthOf = { it.content.length }
+                    ) { item ->
+                        Column(Modifier.fillMaxWidth()) {
+                            Text(
+                                buildAnnotatedString {
+                                    withStyle(SpanStyle(fontSize = 30.sp)) { append("“") }
+                                    append(renderCommentEmoji(item.content))
+                                    withStyle(SpanStyle(fontSize = 30.sp)) { append("”") }
+                                },
+                                fontSize = 18.sp,
+                                lineHeight = 31.sp,
+                                color = FathomColors.White.copy(alpha = 0.94f),
+                                maxLines = 7,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(Modifier.height(12.dp))
+                            Text(
+                                "来自${item.nickname}的评论",
+                                fontSize = 11.sp,
+                                color = FathomColors.White.copy(alpha = 0.55f)
+                            )
+                        }
                     }
                 }
-            } else {
-                Text(
-                    "还没有评论",
-                    fontSize = 12.sp,
-                    color = FathomColors.White.copy(alpha = 0.45f)
-                )
             }
         }
     }
@@ -483,20 +510,28 @@ private fun PlayerControls(
                                 },
                             tint = heartTint
                         )
-                        // 收藏：数字立在图标正上方，底边离图标顶 1.5dp
-                        if (state.songLikeCount > 0) {
+                        // 收藏：数字立在图标正上方，底边离图标顶 1.5dp；数是后到的，淡入不硬跳
+                        PlayerVisibility(
+                            visible = state.songLikeCount > 0,
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .offset(y = iconInset - 1.5.dp - actionEdge),
+                            enter = EnterPop,
+                            exit = ExitFade,
+                            label = "likeCount"
+                        ) {
                             Text(
                                 formatCount(state.songLikeCount),
                                 fontSize = with(density) { 9.dp.toSp() },
                                 color = FathomColors.White.copy(alpha = 0.7f),
-                                maxLines = 1,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .offset(y = iconInset - 1.5.dp - actionEdge)
+                                maxLines = 1
                             )
                         }
                     }
-                    // 评论：只留气泡图标，数字不压在图标里（总数在评论面板标题栏）
+                    // 评论：纯实心气泡，评论数做成小胶囊角标、圆心压在气泡右上角偏下偏左一点
+                    // （位置按图标几何算，20.6/24 与 5.0/24 是气泡在 24 单元视口里的右缘和顶，
+                    // 纵向往下挪 2.5 个单元、横向往左挪 2.1 个单元）。字号与收藏数一致，内边距收紧到 2.5/1；
+                    // 字色取 AccentInk，三档主题下都跟白底反着来。
                     Box(
                         Modifier
                             .size(actionEdge)
@@ -509,6 +544,38 @@ private fun PlayerControls(
                             modifier = Modifier.size(iconEdge).align(Alignment.Center),
                             tint = FathomColors.White.copy(alpha = 0.85f)
                         )
+                        PlayerVisibility(
+                            visible = state.commentBadge > 0,
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .offset(
+                                    x = iconInset + iconEdge * 18.5f / 24f,
+                                    y = iconInset + iconEdge * 7.5f / 24f
+                                )
+                                .graphicsLayer {
+                                    translationX = -size.width / 2f
+                                    translationY = -size.height / 2f
+                                },
+                            enter = EnterPop,
+                            exit = ExitFade,
+                            label = "commentBadge"
+                        ) {
+                            Box(
+                                Modifier
+                                    .shadow(1.dp, RoundedCornerShape(6.dp))
+                                    .background(FathomColors.White, RoundedCornerShape(6.dp))
+                                    .padding(horizontal = 2.5.dp, vertical = 1.dp)
+                            ) {
+                                Text(
+                                    formatCount(state.commentBadge),
+                                    fontSize = with(density) { 9.dp.toSp() },
+                                    lineHeight = with(density) { 9.dp.toSp() },
+                                    fontWeight = FontWeight.Bold,
+                                    color = FathomColors.AccentInk,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -700,6 +767,12 @@ private fun LyricsPane(
             topFraction = 0.16f,
             bottomFraction = 0.16f,
         )
+        // 歌词是后到的：整列淡入，不硬跳；「纯音乐」占位反过来先淡出，两段字不叠在一起
+        val lyricsFade by animateFloatAsState(
+            targetValue = if (lyrics.isEmpty()) 0f else 1f,
+            animationSpec = tween(220, delayMillis = 120, easing = LinearOutSlowInEasing),
+            label = "lyricsFade",
+        )
         LazyColumn(
             state = listState,
             modifier = Modifier
@@ -713,13 +786,20 @@ private fun LyricsPane(
         ) {
             if (lyrics.isEmpty()) {
                 item {
-                    Text(
-                        "纯音乐，请欣赏",
-                        fontSize = 18.sp,
-                        color = FathomColors.White.copy(alpha = 0.9f),
-                        modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Center
-                    )
+                    PlayerVisibility(
+                        visible = lyrics.isEmpty(),
+                        enter = EnterFade,
+                        exit = ExitFade,
+                        label = "noLyrics"
+                    ) {
+                        Text(
+                            "纯音乐，请欣赏",
+                            fontSize = 18.sp,
+                            color = FathomColors.White.copy(alpha = 0.9f),
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             } else {
                 // key 用「时间戳 + 文本」：按 index 当 key 时，向前补歌词会让整列错位复用，
@@ -746,7 +826,7 @@ private fun LyricsPane(
                                     val scale = 1f + 0.04f * emphasis
                                     scaleX = scale
                                     scaleY = scale
-                                    alpha = if (index == cutIndex) 0f else 1f
+                                    alpha = if (index == cutIndex) 0f else lyricsFade
                                 }
                                 .padding(vertical = 7.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -885,6 +965,7 @@ fun QueueSheet(state: AppState) {
                             onInsertNext = { state.playNextTrack(item) },
                             liked = item.id in state.likedIds,
                             onToggleLike = { state.toggleLikeTrack(item) },
+                            onReset = { state.resetTrackSource(item) },
                             track = item,
                         )
                     },
@@ -930,7 +1011,7 @@ internal fun CommentsSheet(state: AppState) {
         }
         if (state.commentsLoading && all.isEmpty()) {
             Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-                BarsLoading()
+                BarsLoading(startColor = AppColor.BarStart, endColor = AppColor.BarEnd)
             }
             return@Column
         }
@@ -1015,6 +1096,36 @@ private fun formatCount(n: Int): String = when {
     else -> ""
 }
 
+// 后到的内容进出场统一口径：进场淡入 200ms 缓出，角标这类小件再带一点放大（从 0.92 起）；
+// 退场只淡出 120ms，比进场快。系统里关掉动画时 Compose 整体跳过。
+private val EnterFade = fadeIn(tween(200, easing = LinearOutSlowInEasing))
+private val ExitFade = fadeOut(tween(120))
+private val EnterPop = fadeIn(tween(200, easing = LinearOutSlowInEasing)) +
+    scaleIn(initialScale = 0.92f, animationSpec = tween(200, easing = LinearOutSlowInEasing))
+
+// 换内容时先让位再进场：旧的一段先淡出，新内容晚 120ms 才淡入，两段字不会叠在一起。
+private val EnterAfterExit = fadeIn(tween(220, delayMillis = 120, easing = LinearOutSlowInEasing))
+
+/** Box/列表项里调不到带作用域的 AnimatedVisibility：转给顶层实现。 */
+@Composable
+private fun PlayerVisibility(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    enter: EnterTransition = EnterFade,
+    exit: ExitTransition = ExitFade,
+    label: String = "AnimatedVisibility",
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
+) {
+    androidx.compose.animation.AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = enter,
+        exit = exit,
+        label = label,
+        content = content,
+    )
+}
+
 
 
 /** 进度时间单独成组件：只有这一小块随进度重组，播放页主体不跟着动。 */
@@ -1027,14 +1138,19 @@ private fun TimeRow(state: AppState, showLoading: Boolean) {
             Spacer(Modifier.weight(1f))
             Text(state.durationMs.asClock(), fontSize = 10.sp, color = FathomColors.White.copy(alpha = 0.62f))
         }
-        if (showLoading) {
+        PlayerVisibility(
+            visible = showLoading,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = (-2).dp),
+            enter = EnterFade,
+            exit = ExitFade,
+            label = "loadingHint"
+        ) {
             Text(
                 "正在从音源加载…",
                 fontSize = 9.sp,
-                color = FathomColors.White.copy(alpha = 0.55f),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .offset(y = (-2).dp)
+                color = FathomColors.White.copy(alpha = 0.55f)
             )
         }
     }
@@ -1066,38 +1182,51 @@ private fun CoverCommentPage(
             )
         }
         Spacer(Modifier.height(34.dp))
-        if (comments.isNotEmpty()) {
-            SlowCommentFader(
-                items = comments,
-                running = running,
-                lengthOf = { it.content.length }
-            ) { item ->
-                Column(Modifier.padding(horizontal = 28.dp)) {
-                    Text(
-                        buildAnnotatedString {
-                            withStyle(SpanStyle(fontSize = 30.sp)) { append("“") }
-                            append(renderCommentEmoji(item.content))
-                            withStyle(SpanStyle(fontSize = 30.sp)) { append("”") }
-                        },
-                        fontSize = 17.sp,
-                        lineHeight = 28.sp,
-                        color = FathomColors.White
-                    )
-                    Spacer(Modifier.height(16.dp))
-                    Text(
-                        "来自${item.nickname}的评论",
-                        fontSize = 11.sp,
-                        color = FathomColors.White.copy(alpha = 0.6f)
-                    )
+        // 占位和评论各占一块、位置重叠：换内容时占位先淡出，评论晚 120ms 再淡入
+        Box(Modifier.fillMaxWidth()) {
+            PlayerVisibility(
+                visible = comments.isEmpty(),
+                exit = ExitFade,
+                label = "noComment"
+            ) {
+                Text(
+                    "还没有评论",
+                    fontSize = 13.sp,
+                    color = FathomColors.White.copy(alpha = 0.45f),
+                    modifier = Modifier.padding(horizontal = 28.dp)
+                )
+            }
+            PlayerVisibility(
+                visible = comments.isNotEmpty(),
+                enter = EnterAfterExit,
+                exit = ExitFade,
+                label = "coverComments"
+            ) {
+                SlowCommentFader(
+                    items = comments,
+                    running = running,
+                    lengthOf = { it.content.length }
+                ) { item ->
+                    Column(Modifier.padding(horizontal = 28.dp)) {
+                        Text(
+                            buildAnnotatedString {
+                                withStyle(SpanStyle(fontSize = 30.sp)) { append("“") }
+                                append(renderCommentEmoji(item.content))
+                                withStyle(SpanStyle(fontSize = 30.sp)) { append("”") }
+                            },
+                            fontSize = 17.sp,
+                            lineHeight = 28.sp,
+                            color = FathomColors.White
+                        )
+                        Spacer(Modifier.height(16.dp))
+                        Text(
+                            "来自${item.nickname}的评论",
+                            fontSize = 11.sp,
+                            color = FathomColors.White.copy(alpha = 0.6f)
+                        )
+                    }
                 }
             }
-        } else {
-            Text(
-                "还没有评论",
-                fontSize = 13.sp,
-                color = FathomColors.White.copy(alpha = 0.45f),
-                modifier = Modifier.padding(horizontal = 28.dp)
-            )
         }
     }
 }

@@ -57,7 +57,12 @@ object LxHttp {
             val text = runCatching { String(bytes, resolveCharset(charset)) }.getOrDefault(String(bytes, Charsets.UTF_8))
             val headerObj = JSONObject()
             conn.headerFields.forEach { (key, values) ->
-                if (!key.isNullOrEmpty() && values.isNotEmpty()) headerObj.put(key, values.first())
+                if (!key.isNullOrEmpty() && values.isNotEmpty()) {
+                    val first = values.first()
+                    headerObj.put(key, first)
+                    // 脚本按小写取头（res.headers["content-type"]），Android 回来的键大小写不定
+                    headerObj.put(key.lowercase(), first)
+                }
             }
             conn.disconnect()
             Log.d(tag, "$method $code ${System.currentTimeMillis() - started}ms ${url.take(80)}")

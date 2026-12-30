@@ -36,7 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.R
 import com.lbzz.music.data.AppState
-import com.lbzz.music.ui.common.BarsLoading
+import com.lbzz.guard.components.BarsLoading
 import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
 
@@ -62,7 +62,7 @@ fun ChartsScreen(state: AppState, onClose: () -> Unit) {
             }
             if (state.rankings.isEmpty()) {
                 Box(Modifier.fillMaxWidth().height(240.dp), contentAlignment = Alignment.Center) {
-                    if (state.rankingLoading) BarsLoading()
+                    if (state.rankingLoading) BarsLoading(startColor = AppColor.BarStart, endColor = AppColor.BarEnd)
                     else Text("榜单加载失败，检查网络后重进", style = MaterialTheme.typography.bodyMedium, color = FathomColors.White.copy(alpha = 0.4f))
                 }
                 return@Column

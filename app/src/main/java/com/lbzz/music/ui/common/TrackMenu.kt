@@ -41,6 +41,8 @@ fun TrackMenuButton(
     onInsertNext: () -> Unit,
     liked: Boolean = false,
     onToggleLike: (() -> Unit)? = null,
+    /** 传了就在菜单里加一条「重置」，清掉缓存重新拉取音源。 */
+    onReset: (() -> Unit)? = null,
     /** 传了这首歌就在菜单里加一条「分享」，分享出去的是网易云链接。 */
     track: Track? = null,
     tint: Color = Color.White.copy(alpha = 0.4f),
@@ -56,6 +58,9 @@ fun TrackMenuButton(
             ) { toggle() }
         },
         FathomMenuItem("插入播放") { onInsertNext() },
+        onReset?.let { reset ->
+            FathomMenuItem("重置") { reset() }
+        },
         track?.let { song ->
             FathomMenuItem("分享") { shareNeteaseSong(context, song) }
         },

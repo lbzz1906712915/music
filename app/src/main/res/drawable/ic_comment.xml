@@ -1,9 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  评论气泡：圆角矩形 + 左下角尖尾，数字直接放在框里，所以框是完整的、不再开缺口。
-  24 单元视口，描边 2.2 单元（22dp 显示时约 2dp 实线），圆角 4.6 单元，
-  转角全靠 round join / round cap 收口，不另画弧。
-  框体中心在 (12, 11.25)，图标中心是 (12, 12)：角标往上挪 0.75 单元就正中。
+  评论气泡：纯实心的圆角矩形 + 左下角尖尾，中间不挖点。
+  24 单元视口，圆角 4.6 单元；实心后不再靠描边收口，转角直接是路径上的弧。
+  框体右缘在 x=20.6、顶在 y=5.0：播放页的评论数角标按这个几何定位。
 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
@@ -11,10 +10,6 @@
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#00000000"
-        android:strokeColor="#FFFFFFFF"
-        android:strokeWidth="2.2"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
+        android:fillColor="#FFFFFFFF"
         android:pathData="M20.6,9.6 L20.6,12.9 A4.6,4.6 0 0 1 16.0,17.5 L8.6,17.5 L4.0,20.6 L3.4,15.5 L3.4,9.6 A4.6,4.6 0 0 1 8.0,5.0 L16.0,5.0 A4.6,4.6 0 0 1 20.6,9.6 Z" />
 </vector>

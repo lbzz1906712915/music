@@ -52,12 +52,12 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import com.lbzz.music.ui.common.AvatarImage
-import com.lbzz.music.ui.common.BarsLoading
+import com.lbzz.guard.components.AvatarImage
+import com.lbzz.guard.components.BarsLoading
 import com.lbzz.music.ui.common.TrackMenuButton
-import com.lbzz.music.ui.common.CoverAuraBackground
-import com.lbzz.music.ui.common.PaletteBackground
-import com.lbzz.music.ui.common.coverPalette
+import com.lbzz.guard.components.CoverAuraBackground
+import com.lbzz.guard.components.PaletteBackground
+import com.lbzz.guard.components.coverPalette
 import androidx.compose.runtime.produceState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -96,7 +96,7 @@ import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.Track
 import com.lbzz.music.data.asClock
-import com.lbzz.music.ui.common.CoverImage
+import com.lbzz.guard.components.CoverImage
 import com.lbzz.music.ui.common.PlayPauseGlyph
 import com.lbzz.music.ui.music.AlbumScreen
 import com.lbzz.music.ui.music.ChartsScreen
@@ -112,7 +112,7 @@ import com.lbzz.guard.components.FathomButtonSize
 import com.lbzz.guard.components.FathomButtonTone
 import com.lbzz.guard.components.FathomInput
 import com.lbzz.guard.components.SectionLabel
-import com.lbzz.guard.update.FathomUpdateCard
+import com.lbzz.guard.components.FathomUpdateCard
 import com.lbzz.guard.components.FathomDivider
 import com.lbzz.guard.components.FathomRow
 import com.lbzz.guard.components.FathomChipTone
@@ -666,7 +666,7 @@ private fun LikedSheetContent(state: AppState) {
                     .height(240.dp),
                 contentAlignment = Alignment.Center
             ) {
-                BarsLoading()
+                BarsLoading(startColor = AppColor.BarStart, endColor = AppColor.BarEnd)
             }
         } else if (liked.isEmpty()) {
             Box(
@@ -762,6 +762,7 @@ private fun ImportDialog(importing: Boolean, onDismiss: () -> Unit, onImport: (S
             FathomInput(
                 state = linkState,
                 placeholder = "粘贴网易云歌单链接或 ID",
+                placeholderColor = FathomColors.White.copy(alpha = 0.6f),
                 maxLines = 1,
                 fade = false,
                 modifier = Modifier.fillMaxWidth()
@@ -858,13 +859,6 @@ private fun SettingsDrawer(state: AppState, modifier: Modifier = Modifier) {
                     // 缓存是一个设置组：开关和统计是同一件事的两行，走卡内分隔线，
                     // 不再拆成两张卡挨着放（那样两张卡会贴在一起，像渲染错了）
                     SettingsCard {
-                        FathomSwitchRow(
-                            title = "自动缓存下一曲",
-                            checked = state.autoCacheNext,
-                            onCheckedChange = { state.chooseAutoCacheNext(it) },
-                            subtitle = "提前下好下一首，切歌不用等解析",
-                        )
-                        SettingsDivider()
                         DrawerCache(state)
                     }
                 }
@@ -893,7 +887,12 @@ private fun SettingsDivider() {
 /** 分区标题：比正文小一号、低一档亮度，靠留白分组而不是靠大面积卡片。 */
 @Composable
 private fun SettingsSectionLabel(text: String) {
-    SectionLabel(text, Modifier.padding(start = 4.dp, top = FathomSpace.sectionGap, bottom = FathomSpace.sm))
+    // 跟正文同一色系：深色档白、浅色档黑，靠透明度压一档，不从蓝灰里另取色
+    SectionLabel(
+        text,
+        Modifier.padding(start = 4.dp, top = FathomSpace.sectionGap, bottom = FathomSpace.sm),
+        color = FathomColors.White.copy(alpha = 0.6f),
+    )
 }
 
 /** 卡片里的一行滑条：标题与当前百分比同一行，滑条铺满下一行。 */
@@ -913,13 +912,13 @@ private fun SettingsSliderRow(
             Text(
                 label,
                 style = MaterialTheme.typography.bodyMedium,
-                color = FathomColors.White.copy(alpha = 0.88f),
+                color = FathomColors.White,
                 modifier = Modifier.weight(1f)
             )
             Text(
                 "${(value * 100).roundToInt()}%",
                 style = MaterialTheme.typography.bodySmall,
-                color = FathomColors.White.copy(alpha = 0.55f)
+                color = FathomColors.White.copy(alpha = 0.6f)
             )
         }
         FathomSlider(
@@ -955,7 +954,9 @@ private fun DrawerLibraryRow(state: AppState) {
     FathomRow(
         title = "音源库",
         subtitle = "在线清单 · 已导入音源排序",
+        subtitleColor = FathomColors.White.copy(alpha = 0.6f),
         status = "${state.sources.size} 已导入",
+        statusColor = FathomColors.White.copy(alpha = 0.6f),
         onClick = { state.openSettingsAndLibrary() }
     )
 }
@@ -973,7 +974,7 @@ private fun DrawerAutoPlayRow(state: AppState) {
             Text(
                 "关掉后进软件只恢复上次曲目，不自己出声",
                 style = MaterialTheme.typography.labelSmall,
-                color = FathomColors.White.copy(alpha = 0.4f),
+                color = FathomColors.White.copy(alpha = 0.6f),
                 modifier = Modifier.padding(top = 1.dp)
             )
         }
@@ -995,7 +996,7 @@ private fun DrawerCache(state: AppState) {
     ) {
         // 左：固定缓存
         Column(Modifier.weight(1f)) {
-            Text("已缓存", style = MaterialTheme.typography.labelSmall, color = FathomColors.White.copy(alpha = 0.42f))
+            Text("已缓存", style = MaterialTheme.typography.labelSmall, color = FathomColors.White.copy(alpha = 0.6f))
             Text(
                 "${state.fixedCacheSongs} 首 · ${formatBytes(state.fixedCacheBytes)}",
                 style = MaterialTheme.typography.bodySmall,
@@ -1007,11 +1008,11 @@ private fun DrawerCache(state: AppState) {
         }
         // 中：可清理
         Column(Modifier.weight(1f)) {
-            Text("可清理", style = MaterialTheme.typography.labelSmall, color = FathomColors.White.copy(alpha = 0.42f))
+            Text("可清理", style = MaterialTheme.typography.labelSmall, color = FathomColors.White.copy(alpha = 0.6f))
             Text(
                 if (empty) "无" else "${state.clearableCacheSongs} 首 · ${formatBytes(state.clearableCacheBytes)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (empty) FathomColors.White.copy(alpha = 0.45f) else FathomColors.White,
+                color = if (empty) FathomColors.White.copy(alpha = 0.6f) else FathomColors.White,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 2.dp)
@@ -1090,7 +1091,7 @@ private fun AccountHeader(state: AppState) {
             Text(
                 status,
                 style = MaterialTheme.typography.labelSmall,
-                color = FathomColors.White.copy(alpha = 0.45f),
+                color = FathomColors.White.copy(alpha = 0.6f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(top = 1.dp)
@@ -1100,7 +1101,7 @@ private fun AccountHeader(state: AppState) {
             Text(
                 if (state.syncingLikes) "同步中" else "同步",
                 style = MaterialTheme.typography.bodySmall,
-                color = if (state.syncingLikes) FathomColors.White.copy(alpha = 0.4f) else AppColor.Accent,
+                color = if (state.syncingLikes) FathomColors.White.copy(alpha = 0.6f) else AppColor.Accent,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .pressClick(enabled = !state.syncingLikes) {
@@ -1112,7 +1113,7 @@ private fun AccountHeader(state: AppState) {
             Text(
                 "退出",
                 style = MaterialTheme.typography.bodySmall,
-                color = FathomColors.White.copy(alpha = 0.5f),
+                color = FathomColors.White.copy(alpha = 0.6f),
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .pressClick { state.logout() }
@@ -1173,6 +1174,7 @@ private fun LoginDialog(state: AppState) {
                 FathomInput(
                     state = phoneState,
                     placeholder = "手机号",
+                    placeholderColor = FathomColors.White.copy(alpha = 0.6f),
                     maxLines = 1,
                     fade = false,
                     modifier = Modifier.fillMaxWidth()
@@ -1182,6 +1184,7 @@ private fun LoginDialog(state: AppState) {
                     FathomInput(
                         state = codeState,
                         placeholder = "验证码",
+                        placeholderColor = FathomColors.White.copy(alpha = 0.6f),
                         maxLines = 1,
                         fade = false,
                         modifier = Modifier.weight(1f)

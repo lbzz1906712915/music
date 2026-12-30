@@ -64,6 +64,7 @@ class SourceLibrary(private val context: Context) {
     private val dir = File(context.filesDir, "lx_sources")
     private val catalogFile = File(dir, "catalog.json")
     private val manifestFile = File(dir, "installed.json")
+    @Volatile private var cachedCatalog: Catalog? = null
 
     fun scriptFile(id: String) = File(dir, "$id.js")
 
@@ -71,12 +72,15 @@ class SourceLibrary(private val context: Context) {
 
     /** 内置快照打底；有联网刷新过就用落盘那份（字段结构一致，仍是整份 catalog）。 */
     fun catalog(): Catalog? {
-        val assetText = runCatching {
-            context.assets.open("lx/catalog.json").use { it.readBytes().toString(Charsets.UTF_8) }
-        }.getOrNull() ?: return null
+        cachedCatalog?.let { return it }
         val freshText = runCatching { catalogFile.takeIf { it.exists() }?.readText() }.getOrNull()
-        val catalog = parseCatalog(freshText) ?: parseCatalog(assetText)
-        Log.d("SourceLibrary", "catalog entries=${catalog?.entries?.size ?: -1} live=${freshText != null}")
+        val fresh = parseCatalog(freshText)
+        val catalog = fresh ?: runCatching {
+            context.assets.open("lx/catalog.json").use { it.readBytes().toString(Charsets.UTF_8) }
+                .let { parseCatalog(it) }
+        }.getOrNull() ?: return null
+        cachedCatalog = catalog
+        Log.d("SourceLibrary", "catalog entries=${catalog.entries.size} live=${fresh != null}")
         return catalog
     }
 
@@ -129,7 +133,9 @@ class SourceLibrary(private val context: Context) {
             dir.mkdirs()
             catalogFile.writeText(merged.toString())
         }
-        return parseCatalog(merged.toString())
+        val parsed = parseCatalog(merged.toString())
+        cachedCatalog = parsed
+        return parsed
     }
 
     /** 下载地址：远端音源用清单里的原始地址；仓内文件拼 GitHub 原始路径（中文名要转义）。 */

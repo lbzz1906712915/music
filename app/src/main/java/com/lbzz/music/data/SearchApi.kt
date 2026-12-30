@@ -354,27 +354,38 @@ object SearchApi {
      * 全量曲目在 trackIds 里，得按 id 再批量取一次 song/detail；trackIds 拿不到才退回 tracks。
      */
     fun playlist(id: String, limit: Int = 1000): Pair<String, List<Track>> {
+        val (name, entries) = playlistEntries(id, limit)
+        return name to entries.map { it.track }
+    }
+
+    /** 歌单曲目连同加入时间；trackIds 里的 at 就是加歌时间，按歌单顺序返回（多数歌单新→旧）。 */
+    fun playlistEntries(id: String, limit: Int = 1000): Pair<String, List<PlaylistEntry>> {
         val body = get("https://music.163.com/api/v6/playlist/detail?id=$id&n=$limit")
         val playlist = runCatching { body?.let { JSONObject(it).optJSONObject("playlist") } }.getOrNull()
         if (playlist != null) {
             val name = playlist.optString("name")
             val ids = ArrayList<Long>()
+            val addedAt = HashMap<Long, Long>()
             playlist.optJSONArray("trackIds")?.let { arr ->
                 for (i in 0 until arr.length()) {
-                    val sid = arr.optJSONObject(i)?.optLong("id") ?: 0L
-                    if (sid > 0L) ids.add(sid)
+                    val o = arr.optJSONObject(i) ?: continue
+                    val sid = o.optLong("id")
+                    if (sid > 0L) {
+                        ids.add(sid)
+                        o.optLong("at").takeIf { it > 0L }?.let { addedAt[sid] = it }
+                    }
                 }
             }
             val byId = if (ids.isEmpty()) emptyMap() else songsById(ids)
-            val out = ArrayList<Track>(ids.size)
-            ids.forEach { sid -> byId[sid]?.let { out.add(it) } }
+            val out = ArrayList<PlaylistEntry>(ids.size)
+            ids.forEach { sid -> byId[sid]?.let { out.add(PlaylistEntry(it, addedAt[sid] ?: 0L)) } }
             if (out.isNotEmpty()) return name to out
             // 补详情失败时退回详情自带的 tracks（只有前几首），总比完全导入不了强。
             val tracks = playlist.optJSONArray("tracks")
             if (tracks != null) {
                 for (i in 0 until tracks.length()) {
                     val s = tracks.optJSONObject(i) ?: continue
-                    toTrack(s)?.let { out.add(it) }
+                    toTrack(s)?.let { out.add(PlaylistEntry(it)) }
                 }
             }
             if (out.isNotEmpty()) return name to out
@@ -385,10 +396,10 @@ object SearchApi {
             ?: return "" to emptyList()
         val name = result.optString("name")
         val tracks = result.optJSONArray("tracks") ?: return name to emptyList()
-        val out = ArrayList<Track>(tracks.length())
+        val out = ArrayList<PlaylistEntry>(tracks.length())
         for (i in 0 until tracks.length()) {
             val s = tracks.optJSONObject(i) ?: continue
-            toTrack(s)?.let { out.add(it) }
+            toTrack(s)?.let { out.add(PlaylistEntry(it)) }
         }
         return name to out
     }
@@ -669,7 +680,13 @@ object SearchApi {
     @Volatile
     var deviceId: String = ""
 
-    data class LoginResult(val ok: Boolean, val message: String, val nickname: String, val avatar: String)
+    data class LoginResult(
+        val ok: Boolean,
+        val message: String,
+        val nickname: String,
+        val avatar: String,
+        val uid: String = "",
+    )
 
     fun sendCaptcha(phone: String): Boolean {
         val body = get("https://music.163.com/api/sms/captcha/sent?cellphone=$phone&ctcode=86") ?: return false
@@ -691,20 +708,25 @@ object SearchApi {
         if (codeValue != 200) {
             return LoginResult(false, root?.optString("message").orEmpty().ifBlank { "验证码错误或已过期" }, "", "")
         }
-        val musIcU = Regex("MUSIC_U=([^;]+)").find(setCookie ?: "")?.groupValues?.get(1).orEmpty()
+        val musicU = Regex("MUSIC_U=([^;]+)").find(setCookie ?: "")?.groupValues?.get(1).orEmpty()
         val csrf = Regex("__csrf=([^;]+)").find(setCookie ?: "")?.groupValues?.get(1).orEmpty()
-        if (musIcU.isNotBlank()) {
-            cookie = buildString {
-                append("MUSIC_U=").append(musIcU)
-                if (csrf.isNotBlank()) append("; __csrf=").append(csrf)
-            }
+        // 接口说登录成功却没给 MUSIC_U：继续当成功会把空 cookie 存下来，界面显示已登录但所有账号接口都不通
+        if (musicU.isBlank()) {
+            return LoginResult(false, "登录响应没有返回登录凭据，稍后再试", "", "")
+        }
+        cookie = buildString {
+            append("MUSIC_U=").append(musicU)
+            if (csrf.isNotBlank()) append("; __csrf=").append(csrf)
         }
         val profile = root?.optJSONObject("profile")
+        val uid = root?.optJSONObject("account")?.optString("id").orEmpty()
+            .ifBlank { profile?.optString("userId").orEmpty() }
         return LoginResult(
             ok = true,
             message = "登录成功",
             nickname = profile?.optString("nickname").orEmpty(),
             avatar = profile?.optString("avatarUrl").orEmpty(),
+            uid = uid,
         )
     }
 
@@ -737,17 +759,33 @@ object SearchApi {
 
     data class AccountInfo(val nickname: String, val avatar: String, val uid: String)
 
-    /** 登录后取账号信息（昵称、头像、uid）。 */
-    fun accountInfo(): AccountInfo? {
-        val body = get("https://music.163.com/api/nuser/account/get") ?: return null
-        val root = runCatching { JSONObject(body) }.getOrNull() ?: return null
-        val profile = root.optJSONObject("profile") ?: return null
+    /**
+     * 登录态检查结果。失效 cookie 调账号接口回的是 code 200 + profile=null，
+     * 不是 301，所以必须按 profile 是否有值区分「未登录」和「网络失败」。
+     */
+    sealed interface AccountCheck {
+        data class LoggedIn(val info: AccountInfo) : AccountCheck
+        data object NotLoggedIn : AccountCheck
+        data object Unreachable : AccountCheck
+    }
+
+    /** 验证当前 cookie 是否还有效，顺便取账号信息。 */
+    fun checkAccount(): AccountCheck {
+        val body = get("https://music.163.com/api/nuser/account/get") ?: return AccountCheck.Unreachable
+        val root = runCatching { JSONObject(body) }.getOrNull() ?: return AccountCheck.Unreachable
+        val profile = root.optJSONObject("profile")
+        if (profile == null) {
+            val code = root.optInt("code", 0)
+            return if (code == 200 || code == 301) AccountCheck.NotLoggedIn else AccountCheck.Unreachable
+        }
         val uid = root.optJSONObject("account")?.optString("id").orEmpty()
             .ifBlank { profile.optString("userId") }
-        return AccountInfo(
-            nickname = profile.optString("nickname"),
-            avatar = profile.optString("avatarUrl"),
-            uid = uid,
+        return AccountCheck.LoggedIn(
+            AccountInfo(
+                nickname = profile.optString("nickname"),
+                avatar = profile.optString("avatarUrl"),
+                uid = uid,
+            )
         )
     }
 
@@ -763,10 +801,10 @@ object SearchApi {
         return null
     }
 
-    /** 账号里收藏的整份列表。 */
-    fun likedSongs(uid: String): List<Track> {
+    /** 账号里收藏的整份列表，带每首歌的收藏时间。 */
+    fun likedSongs(uid: String): List<PlaylistEntry> {
         val pid = likedPlaylistId(uid) ?: return emptyList()
-        return playlist(pid, 2000).second
+        return playlistEntries(pid, 2000).second
     }
 
     /** 关注的歌手列表（需要登录 Cookie）；跟网易云账号同一份。 */

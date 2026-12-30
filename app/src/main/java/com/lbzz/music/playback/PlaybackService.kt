@@ -18,7 +18,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import com.lbzz.music.MainActivity
 import com.lbzz.music.R
-import com.lbzz.music.ui.common.loadCoverBitmap
+import com.lbzz.guard.components.loadCoverBitmap
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -98,12 +98,8 @@ class PlaybackService : Service() {
         // 会话里没有动作、通知里没有封面，系统控制器会退回默认模板把按钮排错。这里主动补一次。
         loadArtwork(player.mediaMetadata.artworkUri?.toString().orEmpty())
         if (player.mediaItemCount > 0) updateSession()
-        scope.launch {
-            while (isActive) {
-                if (player.isPlaying) updateSession()
-                delay(1000)
-            }
-        }
+        // 进度由 MediaSession 按 PlaybackState 的 position+speed 自行推算，
+        // 不再每秒重建 Metadata/封面/通知（那会每秒跨 Binder 传一次位图）。
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {

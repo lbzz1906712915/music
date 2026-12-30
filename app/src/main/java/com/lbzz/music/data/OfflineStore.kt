@@ -1,6 +1,7 @@
 package com.lbzz.music.data
 
 import android.content.Context
+import android.media.MediaMetadataRetriever
 import android.util.Log
 import java.io.File
 import java.net.HttpURLConnection
@@ -88,7 +89,7 @@ class OfflineStore(context: Context) {
      * 下整首。成功才把 .part 改成正式文件（覆盖旧的半截内容）。
      * 服务器给了 Content-Length 就必须收满，防止断网被当成完整。
      */
-    fun download(id: String, url: String): Boolean {
+    fun download(id: String, url: String, expectedDurationMs: Long = 0L): Boolean {
         ensureDir()
         val target = fileFor(id)
         val part = File(dir, target.name + ".part")
@@ -127,6 +128,18 @@ class OfflineStore(context: Context) {
                 part.delete()
                 return false
             }
+            // 下到的文件也核对一下时长，别把几十秒的试听/错歌片段存成整首缓存
+            if (expectedDurationMs > 0L) {
+                val actualMs = probeDurationMs(part)
+                if (actualMs > 0L && isDurationMismatch(actualMs, expectedDurationMs)) {
+                    Log.w(
+                        "OfflineStore",
+                        "download $id duration mismatch got=${actualMs}ms expect=${expectedDurationMs}ms"
+                    )
+                    part.delete()
+                    return false
+                }
+            }
             target.delete()
             if (!part.renameTo(target)) {
                 part.delete()
@@ -140,6 +153,19 @@ class OfflineStore(context: Context) {
             false
         } finally {
             conn?.disconnect()
+        }
+    }
+
+    private fun probeDurationMs(file: File): Long {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(file.absolutePath)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+        } catch (e: Exception) {
+            Log.w("OfflineStore", "probe duration ${file.name} failed: ${e.message}")
+            0L
+        } finally {
+            runCatching { retriever.release() }
         }
     }
 

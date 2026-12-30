@@ -15,9 +15,9 @@ import androidx.core.view.WindowCompat
 import com.lbzz.music.ui.MusicApp
 import com.lbzz.music.ui.theme.AppThemeStore
 import com.lbzz.music.ui.theme.MusicTheme
-import com.lbzz.guard.update.FathomUpdateGate
-import com.lbzz.guard.update.UpdateCenter
+import com.lbzz.guard.components.FathomUpdateGate
 import com.lbzz.guard.components.FathomFonts
+import com.lbzz.guard.update.GuardChannel
 
 class MainActivity : ComponentActivity() {
 
@@ -41,6 +41,8 @@ class MainActivity : ComponentActivity() {
         // 组件库（:gallery:components）取色走 FathomThemeState：聆整屏都压在封面光晕上，
         // 取透明档——卡片、抽屉、浮层只留一层玻璃，背景从下面透上来。
         FathomFonts.init(applicationContext)
+        // 通用更新走 GuardChannel 的守护地址表：启动时对齐 88FRP 节点与同签名宿主令牌/面板账号
+        GuardChannel.bootstrap(applicationContext)
         // 主题档存在本地：跟随系统 / 深色（透明档）/ 浅色（白雾玻璃）
         val light = AppThemeStore.apply(this)
         WindowCompat.getInsetsController(window, window.decorView).apply {
@@ -74,14 +76,4 @@ class MainActivity : ComponentActivity() {
         ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1001)
     }
 
-    override fun onResume() {
-        super.onResume()
-        // 下载完成时只有前台才能直接拉起安装器（Android 10 起禁止后台启动 Activity）
-        UpdateCenter.foreground = true
-    }
-
-    override fun onPause() {
-        UpdateCenter.foreground = false
-        super.onPause()
-    }
 }

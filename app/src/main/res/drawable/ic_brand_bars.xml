@@ -1,0 +1,55 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  品牌标记：桌面图标里那三根渐变波形条，裁到图形自己的范围内（不带图标白底）。
+  坐标取自 ic_launcher_foreground：按它 0.9 的缩放算好后整体平移到左上角，
+  视口 270×432 就是三根条的包围盒，20dp×32dp 时高宽比一致、不变形。
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="20dp"
+    android:height="32dp"
+    android:viewportWidth="270"
+    android:viewportHeight="432">
+
+    <path android:pathData="M34.2,72 A34.2,34.2 0 0 1 68.4,106.2 L68.4,325.8 A34.2,34.2 0 0 1 34.2,360 A34.2,34.2 0 0 1 0,325.8 L0,106.2 A34.2,34.2 0 0 1 34.2,72 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="-12.6"
+                android:startY="16.2"
+                android:endX="275.4"
+                android:endY="421.2">
+                <item android:offset="0" android:color="#8B6BFF"/>
+                <item android:offset="1" android:color="#22C7D6"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path android:pathData="M135,0 A34.2,34.2 0 0 1 169.2,34.2 L169.2,397.8 A34.2,34.2 0 0 1 135,432 A34.2,34.2 0 0 1 100.8,397.8 L100.8,34.2 A34.2,34.2 0 0 1 135,0 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="-12.6"
+                android:startY="16.2"
+                android:endX="275.4"
+                android:endY="421.2">
+                <item android:offset="0" android:color="#8B6BFF"/>
+                <item android:offset="1" android:color="#22C7D6"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <path android:pathData="M235.8,108 A34.2,34.2 0 0 1 270,142.2 L270,289.8 A34.2,34.2 0 0 1 235.8,324 A34.2,34.2 0 0 1 201.6,289.8 L201.6,142.2 A34.2,34.2 0 0 1 235.8,108 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:type="linear"
+                android:startX="-12.6"
+                android:startY="16.2"
+                android:endX="275.4"
+                android:endY="421.2">
+                <item android:offset="0" android:color="#8B6BFF"/>
+                <item android:offset="1" android:color="#22C7D6"/>
+            </gradient>
+        </aapt:attr>
+    </path>
+</vector>

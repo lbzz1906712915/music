@@ -22,9 +22,9 @@ import com.lbzz.music.playback.PlayerHolder
 import com.lbzz.music.playback.TuningController
 import com.lbzz.music.ui.theme.AppThemeChoice
 import com.lbzz.music.ui.theme.AppThemeStore
-import com.lbzz.music.ui.common.configureCoverCache
-import com.lbzz.music.ui.common.deleteCoverCache
-import com.lbzz.music.ui.common.preloadCovers
+import com.lbzz.guard.components.configureCoverCache
+import com.lbzz.guard.components.deleteCoverCache
+import com.lbzz.guard.components.preloadCovers
 import com.lbzz.music.source.QuickJsEngine
 import com.lbzz.music.source.ScriptSpec
 import com.lbzz.music.source.SourceEngine
@@ -68,11 +68,11 @@ class AppState(private val context: Context) {
     /** 音源脚本运行时只有 QuickJS 一套（WebView 版已下线，见 QuickJsEngine 的说明）。 */
     private var engine: SourceEngine = QuickJsEngine(context)
     private val known = linkedMapOf<String, Track>()
-    /** 收藏歌曲的完整信息（按收藏先后），重启后不用等联网也能认出歌名和封面。 */
+    /** 收藏歌曲的完整信息，重启后不用等联网也能认出歌名和封面。 */
     private val likedLibrary = linkedMapOf<String, Track>()
 
-    /** 收藏展示顺序（新→旧）：最近收藏排最前，收藏早的沉底。 */
-    private val likedOrder = mutableListOf<String>()
+    /** 每首收藏歌的收藏时间（毫秒），列表按它倒序排，新收藏永远在前。 */
+    private val likedAt = mutableMapOf<String, Long>()
 
     /** 喜欢的歌整首下载后落在这里，播放只认完整文件。 */
     private val offline = OfflineStore(context)
@@ -84,18 +84,62 @@ class AppState(private val context: Context) {
     private val ownerToken = Any()
     private var active = true
     private var tickerJob: Job? = null
+    private var bootstrapJob: Job? = null
+    /** 开机登录态校验；每日推荐、自动同步先等它出结果，免得拿失效 flag 误判。 */
+    private var loginCheckJob: Job? = null
+    @Volatile private var bootstrapReady = false
+    private var autoStartQueued = false
+
+    private data class BootData(
+        val liked: Map<String, Track>,
+        val likedAt: Map<String, Long>,
+        val legacyOrder: List<String>,
+        val recent: List<Track>,
+        val catalog: SourceLibrary.Catalog?,
+        val installed: Set<String>,
+    )
 
     /** 播放器是全进程唯一的，监听器只在实例存活期间挂着，销毁/被接管时必须摘掉。 */
     private val playerListener = object : Player.Listener {
         override fun onPlaybackStateChanged(state: Int) {
             if (state == Player.STATE_READY) {
+                val d = player.duration
+                val track = currentTrack
+                // 拉到的流时长对不上（尤其是几十秒的试听/错歌片段）：判这次音源失败，走换源逻辑
+                if (track != null && isDurationMismatch(d, track.durationMs)) {
+                    Log.i(
+                        TAG,
+                        "source duration mismatch ${track.id} got=${d}ms expect=${track.durationMs}ms " +
+                            "source=${lastSourceName ?: "-"} local=${playingLocalId == track.id}"
+                    )
+                    if (playingLocalId == track.id) {
+                        playingLocalId = null
+                        resolvedUrls.remove(track.id)
+                        player.stop()
+                        scope.launch {
+                            withContext(Dispatchers.IO) { offline.delete(track.id) }
+                            refreshCacheStats()
+                            showToast("缓存音源时长不对，正在重新拉取")
+                            playJob?.cancel()
+                            playJob = scope.launch { resolveAndPlay(track) }
+                        }
+                        return
+                    }
+                    // 解析/换源还在跑：交给 awaitPlaybackStart 判失败并换下一家
+                    if (playJob?.isActive == true) return
+                    lastSourceId?.let { failedSources += it }
+                    showToast("${lastSourceName ?: "音源"} 时长不对，换下一个音源")
+                    resolvedUrls.remove(track.id)
+                    player.stop()
+                    playJob = scope.launch { resolveAndPlay(track) }
+                    return
+                }
                 if (pendingSeekMs > 0L) {
                     val target = pendingSeekMs
                     pendingSeekMs = 0L
                     player.seekTo(target)
                     positionMs = target
                 }
-                val d = player.duration
                 if (d > 0) {
                     playerDurationMs = d
                     currentTrack?.let { t ->
@@ -113,9 +157,12 @@ class AppState(private val context: Context) {
             if (isPlaying) {
                 playing = true
                 setPlayIntent(true)
+                scheduleNextPrefetch()
             } else if (playJob?.isActive != true) {
                 // 加载还没结束时不把“等待起播”的意图清掉，按钮保持暂停态
                 playing = false
+                // 暂停/切歌时落一次进度，替代原来暂停时也每 3 秒写盘的循环
+                if (active && currentTrack != null) saveSession()
             }
         }
 
@@ -145,7 +192,7 @@ class AppState(private val context: Context) {
                 return
             }
             val src = lastSourceName ?: return
-            val srcId = sources.firstOrNull { it.name == src }?.id
+            val srcId = lastSourceId ?: sources.firstOrNull { it.name == src }?.id
             // 只在这一轮里跳过这家：一首歌放不出来不代表这条音源不可用
             if (srcId != null && srcId !in failedSources) failedSources += srcId
             showToast("${src} 播放失败，换下一个音源")
@@ -182,16 +229,6 @@ class AppState(private val context: Context) {
     fun changeAutoPlayOnOpen(value: Boolean) {
         autoPlayOnOpen = value
         prefs.edit().putBoolean("auto_play_on_open", value).apply()
-    }
-
-    /** 自动缓存下一曲：默认关。开着时当前歌播起来后顺手把下一首下到本地，切歌不用再等解析。 */
-    var autoCacheNext by mutableStateOf(prefs.getBoolean("auto_cache_next", false))
-        private set
-
-    fun chooseAutoCacheNext(value: Boolean) {
-        autoCacheNext = value
-        prefs.edit().putBoolean("auto_cache_next", value).apply()
-        if (value) cacheNextTrack()
     }
 
     /** 主题三档：跟随 / 深色 / 浅色。跟随档按系统深浅实时落档。 */
@@ -361,14 +398,18 @@ class AppState(private val context: Context) {
     var likedLoading by mutableStateOf(false)
         private set
 
-    /** 打开收藏抽屉：先把封面备齐再放列表，行里不会一张张慢慢冒。 */
+    /** 打开收藏抽屉：列表立即出，封面后台异步补（缓存命中的封面本来就会立即显示）。 */
     fun openLiked() {
         showLiked = true
-        likedLoading = true
-        scope.launch {
-            preloadCovers(likedTracks.map { it.coverUrl }, coverRowPx)
-            likedLoading = false
-        }
+        likedLoading = false
+        prefetchCovers(likedTracks.map { it.coverUrl }, coverRowPx)
+    }
+
+    /** 封面预取只做后台增强，不阻塞列表/搜索/榜单的正文展示。 */
+    private fun prefetchCovers(urls: List<String>, px: Int) {
+        val clean = urls.filter { it.isNotBlank() }.distinct()
+        if (clean.isEmpty()) return
+        scope.launch { preloadCovers(clean, px) }
     }
     var showQueue by mutableStateOf(false)
         private set
@@ -463,7 +504,7 @@ class AppState(private val context: Context) {
     var playMode by mutableStateOf(PlayMode.fromKey(prefs.getString("play_mode", null)))
         private set
 
-    private var recentTracks: List<Track> = loadRecent()
+    private var recentTracks: List<Track> = emptyList()
     private var searchJob: Job? = null
     private var playJob: Job? = null
     private var failedSources = mutableSetOf<String>()
@@ -479,10 +520,18 @@ class AppState(private val context: Context) {
     /** 冷启动恢复上次进度：等播放器 ready 再 seek。 */
     private var pendingSeekMs = 0L
 
-    /** 本次播放已经上报过，避免播完切歌时重复上报。 */
-    private var reportGuardId: String? = null
+    /** 本次播放已经报过一次（play 或 playend），避免暂停/切歌时重复上报。 */
+    private var reportDone = false
+    /** 本次播放已经报过 playend。 */
+    private var reportComplete = false
+    /** 本首实际在响的累计时长（不含拖动跳过的进度），用来判断是否够 30 秒。 */
+    private var listenedMs = 0L
     /** 刚才那条流是不是被播放器明确报错（不是单纯缓冲慢）：报错的地址不值得再宽限重试。 */
     private var lastAttemptErrored = false
+    /** 刚才那条流是不是因为时长对不上被判失败：这家音源本轮不再重试。 */
+    private var lastAttemptBadDuration = false
+    /** 最近一次尝试的音源 id（含网易云直连），时长不对/报错时把它记进本轮跳过名单。 */
+    private var lastSourceId: String? = null
 
     val current: Track get() = currentTrack ?: EMPTY
 
@@ -490,19 +539,9 @@ class AppState(private val context: Context) {
         get() = playerDurationMs.takeIf { it > 0L } ?: currentTrack?.durationMs ?: 0L
 
     val likedTracks: List<Track>
-        get() {
-            val out = ArrayList<Track>(likedOrder.size)
-            val seen = HashSet<String>(likedOrder.size)
-            likedOrder.forEach { id ->
-                if (id !in likedIds || !seen.add(id)) return@forEach
-                (likedLibrary[id] ?: known[id])?.let { out.add(it) }
-            }
-            // 还没排进来的收藏（例如同步中途新增的）接在后面，不能凭空消失
-            likedIds.filter { it !in seen }.forEach { id ->
-                if (seen.add(id)) (likedLibrary[id] ?: known[id])?.let { out.add(it) }
-            }
-            return out
-        }
+        get() = likedIds
+            .mapNotNull { likedLibrary[it] ?: known[it] }
+            .sortedWith(compareByDescending<Track> { likedAt[it.id] ?: 0L }.thenBy { it.id })
 
     val visibleTracks: List<Track> get() = tracks
 
@@ -514,8 +553,8 @@ class AppState(private val context: Context) {
 
     // ---- 音源库：远端监测清单 + 按需导入 ----
 
-    /** 清单快照：优先落盘的联网结果，没有就用随包内置的那份。 */
-    var libraryCatalog by mutableStateOf(library.catalog())
+    /** 清单快照：优先落盘的联网结果，没有就用随包内置的那份；冷启动异步载入。 */
+    var libraryCatalog by mutableStateOf<SourceLibrary.Catalog?>(null)
         private set
     var libraryRefreshing by mutableStateOf(false)
         private set
@@ -531,7 +570,7 @@ class AppState(private val context: Context) {
     var libraryQuery by mutableStateOf("")
 
     /** 已导入脚本的条目 id，界面据此画「移除 / 使用中」。 */
-    var libraryInstalled by mutableStateOf(library.installed().map { it.id }.toSet())
+    var libraryInstalled by mutableStateOf<Set<String>>(emptySet())
         private set
 
     val libraryEntries: List<SourceLibrary.Entry>
@@ -635,37 +674,61 @@ class AppState(private val context: Context) {
             "AppState",
             "init cookieLen=${SearchApi.cookie.length} nick=$loginNickname uid=$accountUid"
         )
-        // 存着的 cookie 可能已经失效：开机就问一次账号信息，失效立刻在界面上提示重新登录
-        if (SearchApi.cookie.isNotBlank()) {
-            scope.launch {
-                val info = withContext(Dispatchers.IO) { runCatching { SearchApi.accountInfo() }.getOrNull() }
-                loginExpired = SearchApi.authFailed
-                android.util.Log.i("AppState", "startup accountInfo ok=${info != null} authFailed=${SearchApi.authFailed}")
-                if (info != null) applyAccountInfo(info)
-            }
+        // 存着的 cookie 可能已经失效：开机就验一次账号，失效直接弹登录并提示
+        if (SearchApi.cookie.isBlank()) {
+            // 只剩昵称没有 cookie 的脏状态不能显示成已登录
+            if (loginNickname.isNotBlank()) clearLoginState()
+        } else {
+            loginCheckJob = scope.launch { verifyLoginOnLaunch() }
         }
         val deviceId = prefs.getString("ne_device", null) ?: java.util.UUID.randomUUID().toString().also {
             prefs.edit().putString("ne_device", it).apply()
         }
         SearchApi.deviceId = deviceId
-        likedLibrary.putAll(loadLikedLibrary())
-        likedLibrary.forEach { (id, track) -> known[id] = track }
-        likedOrder.clear()
-        likedOrder.addAll(loadLikedOrder())
-        if (likedOrder.isEmpty()) {
-            // 老版本没存收藏顺序：库里保存的先后就是收藏先后（旧→新），倒过来即新→旧
-            likedOrder.addAll(likedLibrary.keys.filter { it in likedIds }.reversed())
-        }
-        // 补齐库里漏排的收藏，按收藏先后接在末尾（即更早收藏的）
-        likedLibrary.keys.filter { it in likedIds && it !in likedOrder }.forEach { likedOrder.add(it) }
-        saveLikedOrder()
-        // 清掉没有歌曲信息的收藏 id，避免角标数量比列表多
-        val ghostIds = likedIds.filter { it !in likedLibrary && it !in known }
-        if (ghostIds.isNotEmpty()) {
-            likedIds = likedIds - ghostIds.toSet()
-            prefs.edit().putStringSet("liked", likedIds).apply()
-        }
         startEngine()
+        // 收藏库、最近播放、音源目录、已安装清单都在 IO 解析，解析完回主线程落状态；
+        // 冷启动首帧不再卡在 JSON/磁盘 I/O 上。
+        bootstrapJob = scope.launch {
+            val loaded = withContext(Dispatchers.IO) {
+                BootData(
+                    liked = loadLikedLibrary(),
+                    likedAt = loadLikedAt(),
+                    legacyOrder = prefs.getString("liked_order", null)
+                        ?.split("|")
+                        ?.filter { it.isNotBlank() }
+                        .orEmpty(),
+                    recent = loadRecent(),
+                    catalog = library.catalog(),
+                    installed = library.installed().map { it.id }.toSet(),
+                )
+            }
+            likedLibrary.putAll(loaded.liked)
+            likedLibrary.forEach { (id, track) -> known[id] = track }
+            likedAt.clear()
+            likedAt.putAll(loaded.likedAt.filterKeys { it in likedIds })
+            if (likedAt.isEmpty()) {
+                // 老版本没存收藏时间：原来保存的顺序就是新→旧，按位置补出时间保持顺序不乱跳；
+                // 没有顺序记录时，收藏库里的先后是旧→新，倒过来即新→旧。
+                fillMissingLikedAt(
+                    loaded.legacyOrder.ifEmpty { likedLibrary.keys.filter { it in likedIds }.reversed() }
+                )
+                prefs.edit().remove("liked_order").apply()
+            }
+            fillMissingLikedAt(likedIds.toList())
+            saveLikedAt()
+            // 清掉没有歌曲信息的收藏 id，避免角标数量比列表多
+            val ghostIds = likedIds.filter { it !in likedLibrary && it !in known }
+            if (ghostIds.isNotEmpty()) {
+                likedIds = likedIds - ghostIds.toSet()
+                prefs.edit().putStringSet("liked", likedIds).apply()
+            }
+            recentTracks = loaded.recent
+            recentTracks.forEach { known[it.id] = it }
+            libraryCatalog = loaded.catalog
+            libraryInstalled = loaded.installed
+            bootstrapReady = true
+            if (engineReady && tracks.isEmpty() && searchQuery.isBlank()) tracks = recentTracks
+        }
         runCatching { attachTuning(player.audioSessionId) }
         // 同一进程里已经有界面实例在驱动播放器：先让它交还控制权并停掉落盘循环。
         // 否则两份状态各自监听同一个播放器、各自写 last_track，通知栏点回来就会显示成另一首。
@@ -680,12 +743,21 @@ class AppState(private val context: Context) {
         player.addListener(playerListener)
         tickerJob = scope.launch {
             var tick = 0
+            var lastTickAt = SystemClock.elapsedRealtime()
             while (true) {
+                val now = SystemClock.elapsedRealtime()
+                val dt = (now - lastTickAt).coerceIn(0L, 1_000L)
+                lastTickAt = now
                 if (player.isPlaying && active) {
                     positionMs = player.currentPosition
+                    listenedMs += dt
+                    // 听到 30 秒就先报一次 play：中途暂停、杀进程也不会白听
+                    if (listenedMs >= 30_000L) {
+                        reportPlayback(currentTrack, positionMs, completed = false)
+                    }
                 }
                 tick++
-                if (tick % 6 == 0 && active) saveSession()
+                if (tick % 6 == 0 && active && player.isPlaying) saveSession()
                 delay(500)
             }
         }
@@ -723,6 +795,7 @@ class AppState(private val context: Context) {
         }
         scope.launch {
             engine.awaitLoaded()
+            bootstrapJob?.join()
             engineReady = true
             initList()
             // 上次留下的最近播放和收藏没有封面，启动后补一次并写回本地。
@@ -849,7 +922,7 @@ class AppState(private val context: Context) {
             val list = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.artists(value) }.getOrDefault(emptyList())
             }
-            preloadCovers(list.map { it.avatarUrl }, 200)
+            prefetchCovers(list.map { it.avatarUrl }, 200)
             if (searchQuery == value) searchedArtists = list
         }
         searchJob = scope.launch {
@@ -869,7 +942,7 @@ class AppState(private val context: Context) {
             result.onSuccess { list ->
                 // 封面先补齐、再一次性交给界面：列表出来时不再一张张慢慢冒
                 val patched = withDetails(list)
-                preloadCovers(patched.map { it.coverUrl }, coverRowPx)
+                prefetchCovers(patched.map { it.coverUrl }, coverRowPx)
                 if (searchQuery != value) {
                     searching = false
                     return@launch
@@ -887,26 +960,35 @@ class AppState(private val context: Context) {
 
     private var coverCommentsFor = ""
 
+    /** 下一首预取的评论总数：切过去时先显示角标，不等评论接口回来。 */
+    private val prefetchedCommentCounts = mutableMapOf<String, Int>()
+
     /** 封面页/评论面板需要时才拉热评；拿到后连总数一起落盘，之后直接读缓存。 */
     fun ensureCoverComments() {
         val track = currentTrack ?: return
         if (track.songId.isBlank()) return
+        val prefetched = prefetchedCommentCounts[track.songId]
+        if (prefetched != null && prefetched > 0 && commentBadge <= 0) commentBadge = prefetched
         if (track.songId == coverCommentsFor && (coverComments.isNotEmpty() || commentBadge > 0)) return
         coverCommentsFor = track.songId
         scope.launch {
             val cached = withContext(Dispatchers.IO) { readCommentCache(track.songId) }
+            if (currentTrack?.songId != track.songId) return@launch
             if (cached != null) {
                 commentBadge = cached.first
                 coverComments = cached.second
+                if (cached.first > 0) prefetchedCommentCounts[track.songId] = cached.first
                 return@launch
             }
             if (SearchApi.coolingDown) return@launch
             val page = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.comments(track.songId, limit = 20, offset = 0) }.getOrNull()
             } ?: return@launch
+            if (currentTrack?.songId != track.songId) return@launch
             val hot = page.hot.ifEmpty { page.items }
             commentBadge = page.total
             coverComments = hot
+            if (page.total > 0) prefetchedCommentCounts[track.songId] = page.total
             if (track.id in likedIds) {
                 withContext(Dispatchers.IO) { writeCommentCache(track.songId, page.total, hot) }
             }
@@ -986,6 +1068,51 @@ class AppState(private val context: Context) {
             .apply()
     }
 
+    /** 开机登录态校验：有效就补账号信息，明确失效就标记并提示，网络不通不误判。 */
+    private suspend fun verifyLoginOnLaunch() {
+        val cookieAtStart = SearchApi.cookie
+        val check = withContext(Dispatchers.IO) {
+            runCatching { SearchApi.checkAccount() }.getOrElse { SearchApi.AccountCheck.Unreachable }
+        }
+        // 校验途中用户已经重新登录/退出：旧 cookie 的结果作废，不能反手把新登录判失效
+        if (cookieAtStart != SearchApi.cookie) return
+        Log.i(TAG, "startup login check=$check")
+        when (check) {
+            is SearchApi.AccountCheck.LoggedIn -> applyAccountInfo(check.info)
+            SearchApi.AccountCheck.NotLoggedIn -> markLoginExpired(prompt = true)
+            SearchApi.AccountCheck.Unreachable -> Unit
+        }
+    }
+
+    /** 登录失效：落标记，必要时弹登录框并提示重新登录。 */
+    private fun markLoginExpired(prompt: Boolean) {
+        SearchApi.authFailed = true
+        loginExpired = true
+        syncSummary = "同步失败：网易云登录已失效，重新登录"
+        lastSyncOk = false
+        Log.i(TAG, "login expired prompt=$prompt headless=$headless")
+        if (prompt) {
+            showToast("网易云登录已失效，请重新登录")
+            if (!headless) openLogin()
+        }
+    }
+
+    /** 清掉本地登录态（不动 WebView cookie）。 */
+    private fun clearLoginState() {
+        SearchApi.cookie = ""
+        SearchApi.authFailed = false
+        loginNickname = ""
+        loginAvatar = ""
+        accountUid = ""
+        loginExpired = false
+        prefs.edit()
+            .remove("ne_cookie")
+            .remove("ne_nick")
+            .remove("ne_avatar")
+            .remove("ne_uid")
+            .apply()
+    }
+
     /**
      * 跟网易云账号“我喜欢的音乐”对账，双向同步，两边设备才对得齐：
      * - 云端有、本地没有 → 加进本地；
@@ -1015,21 +1142,20 @@ class AppState(private val context: Context) {
         return scope.launch {
             // 收藏列表匿名也可能读得到公开歌单，凭它判断不了 cookie 死活；
             // 先用账号接口验一次登录，顺便补上老版本没存的 uid。
-            val info = withContext(Dispatchers.IO) {
-                runCatching { SearchApi.accountInfo() }.getOrNull()
+            val check = withContext(Dispatchers.IO) {
+                runCatching { SearchApi.checkAccount() }.getOrElse { SearchApi.AccountCheck.Unreachable }
             }
-            if (info == null) {
+            if (check !is SearchApi.AccountCheck.LoggedIn) {
                 syncingLikes = false
-                loginExpired = SearchApi.authFailed
-                syncSummary = if (loginExpired) {
-                    "同步失败：网易云登录已失效，重新登录"
+                if (check is SearchApi.AccountCheck.NotLoggedIn) {
+                    markLoginExpired(prompt = !silent)
                 } else {
-                    "同步失败：没连上网易云，稍后再试"
+                    syncSummary = "同步失败：没连上网易云，稍后再试"
+                    if (!silent) showToast(syncSummary)
                 }
-                if (!silent) showToast(syncSummary)
                 return@launch
             }
-            applyAccountInfo(info)
+            applyAccountInfo(check.info)
             val result = withContext(Dispatchers.IO) {
                 runCatching {
                     val pid = SearchApi.likedPlaylistId(accountUid)
@@ -1055,12 +1181,15 @@ class AppState(private val context: Context) {
                 return@launch
             }
             val ids = likedIds.toMutableSet()
-            result.forEach { track ->
+            result.forEach { entry ->
+                val track = entry.track
                 known[track.id] = track
                 ids.add(track.id)
                 likedLibrary[track.id] = track
+                // 收藏时间以云端加歌时间为准，跨设备/重装后顺序才对；云端没给时间才保留本地的
+                if (entry.addedAt > 0L) likedAt[track.id] = entry.addedAt
             }
-            val accountIds = result.map { it.id }.toSet()
+            val accountIds = result.map { it.track.id }.toSet()
             // 上次同步时确认在云端的 id；用它区分“别处删了”和“本地新加的”。
             val cloudKnown = prefs.getStringSet("liked_synced", emptySet())?.toSet() ?: emptySet()
             val localOnly = ids.filter { it !in accountIds }
@@ -1072,6 +1201,7 @@ class AppState(private val context: Context) {
             goneElsewhere.forEach { id ->
                 if (ids.remove(id)) {
                     likedLibrary.remove(id)
+                    likedAt.remove(id)
                     forgetLikedFiles(id)
                 }
             }
@@ -1085,12 +1215,10 @@ class AppState(private val context: Context) {
                 if (error == null) uploadedIds.add(track.id) else uploadFailed++
             }
             likedIds = ids
-            // 新收藏顺序：先摘掉已经在别处取消的，再把云端拿到的陌生曲目按“更早收藏”接到末尾
-            likedOrder.removeAll { it !in ids }
-            result.map { it.id }.filter { it in ids && it !in likedOrder }.reversed()
-                .forEach { id -> likedOrder.add(id) }
+            // 云端没给加歌时间的，按云端列表顺序（新→旧）补时间，排在已有时间之后
+            fillMissingLikedAt(result.map { it.track.id })
             prefs.edit().putStringSet("liked", likedIds).apply()
-            saveLikedOrder()
+            saveLikedAt()
             saveLikedLibrary()
             prefs.edit().putStringSet("liked_synced", accountIds + uploadedIds).apply()
             // 收藏能不能写上网易云是同步成没成的判据：写全被拒时不能报“已同步完成”
@@ -1119,13 +1247,17 @@ class AppState(private val context: Context) {
      * 补完还失败就等下回打开，不打扰用户。
      */
     fun autoSyncOnLaunch() {
-        if (!loggedIn || loginExpired) return
+        if (!loggedIn) return
         scope.launch {
             delay(1_500)
+            loginCheckJob?.join()
+            if (!loggedIn || loginExpired) return@launch
             val first = syncLikedFromAccount(silent = true) ?: return@launch
             first.join()
             if (!lastSyncOk) {
                 delay(6_000)
+                loginCheckJob?.join()
+                if (loginExpired) return@launch
                 syncLikedFromAccount(silent = true)?.join()
             }
         }
@@ -1133,7 +1265,7 @@ class AppState(private val context: Context) {
 
     /** 网页登录：WebView 里登好之后，从 CookieManager 抓 MUSIC_U。 */
     fun adoptWebCookie(): Boolean {
-        if (loggedIn) return true
+        // 失效重登时 loginNickname 还在，不能因为 loggedIn=true 就跳过抓新 cookie
         val raw = runCatching {
             android.webkit.CookieManager.getInstance().getCookie("https://music.163.com")
         }.getOrNull().orEmpty()
@@ -1152,16 +1284,30 @@ class AppState(private val context: Context) {
         loginAvatar = prefs.getString("ne_avatar", "").orEmpty()
         runCatching { android.webkit.CookieManager.getInstance().flush() }
         closeLogin()
-        showToast("已登录")
         scope.launch {
-            val info = withContext(Dispatchers.IO) {
-                runCatching { SearchApi.accountInfo() }.getOrNull()
+            val check = withContext(Dispatchers.IO) {
+                runCatching { SearchApi.checkAccount() }.getOrElse { SearchApi.AccountCheck.Unreachable }
             }
-            if (info != null) {
-                applyAccountInfo(info)
+            Log.i(TAG, "web login check=$check")
+            when (check) {
+                is SearchApi.AccountCheck.LoggedIn -> {
+                    applyAccountInfo(check.info)
+                    showToast("已登录：${loginNickname}")
+                    refreshDailyFromAccount()
+                    syncLikedFromAccount(silent = true)
+                }
+                SearchApi.AccountCheck.NotLoggedIn -> {
+                    // 拿到的 cookie 不被账号接口认可：不能留在“已登录”的假象里
+                    clearLoginState()
+                    markLoginExpired(prompt = true)
+                }
+                SearchApi.AccountCheck.Unreachable -> {
+                    // 网络没通时先按已登录用，后续接口请求会再核验
+                    showToast("已登录")
+                    refreshDailyFromAccount()
+                    syncLikedFromAccount(silent = true)
+                }
             }
-            refreshDailyFromAccount()
-            syncLikedFromAccount(silent = true)
         }
         return true
     }
@@ -1196,6 +1342,10 @@ class AppState(private val context: Context) {
                     801 -> qrStatus = "等待扫码…"
                     802 -> qrStatus = "已扫码，请在手机上确认"
                     803 -> {
+                        if (SearchApi.cookie.isBlank()) {
+                            qrStatus = "扫码成功但没拿到登录凭据，点击刷新"
+                            return@launch
+                        }
                         // 先落地登录态并关掉弹窗，昵称头像后台补，别让界面卡住
                         SearchApi.authFailed = false
                         loginExpired = false
@@ -1207,14 +1357,25 @@ class AppState(private val context: Context) {
                         stopQrLogin()
                         showToast("已登录：${loginNickname}")
                         scope.launch {
-                            val info = withContext(Dispatchers.IO) {
-                                runCatching { SearchApi.accountInfo() }.getOrNull()
+                            val check = withContext(Dispatchers.IO) {
+                                runCatching { SearchApi.checkAccount() }.getOrElse { SearchApi.AccountCheck.Unreachable }
                             }
-                            if (info != null) {
-                                applyAccountInfo(info)
+                            when (check) {
+                                is SearchApi.AccountCheck.LoggedIn -> {
+                                    applyAccountInfo(check.info)
+                                    showToast("已登录：${loginNickname}")
+                                    refreshDailyFromAccount()
+                                    syncLikedFromAccount(silent = true)
+                                }
+                                SearchApi.AccountCheck.NotLoggedIn -> {
+                                    clearLoginState()
+                                    markLoginExpired(prompt = true)
+                                }
+                                SearchApi.AccountCheck.Unreachable -> {
+                                    refreshDailyFromAccount()
+                                    syncLikedFromAccount(silent = true)
+                                }
                             }
-                            refreshDailyFromAccount()
-                            syncLikedFromAccount(silent = true)
                         }
                         return@launch
                     }
@@ -1229,7 +1390,11 @@ class AppState(private val context: Context) {
     }
 
     fun sendLoginCode(phone: String) {
-        if (phone.length < 6 || loginSending) return
+        if (loginSending) return
+        if (phone.length < 6) {
+            loginError = "手机号不正确"
+            return
+        }
         loginSending = true
         loginError = null
         scope.launch {
@@ -1250,37 +1415,37 @@ class AppState(private val context: Context) {
                 loginError = result?.message ?: "登录失败，稍后再试"
                 return@launch
             }
-            loginNickname = result.nickname
+            if (SearchApi.cookie.isBlank()) {
+                loginError = "登录响应没有返回登录凭据，稍后再试"
+                return@launch
+            }
+            val nick = result.nickname.ifBlank { "网易云用户" }
+            loginNickname = nick
             loginAvatar = result.avatar
+            if (result.uid.isNotBlank()) accountUid = result.uid
             SearchApi.authFailed = false
             loginExpired = false
             prefs.edit()
                 .putString("ne_cookie", SearchApi.cookie)
-                .putString("ne_nick", result.nickname)
+                .putString("ne_nick", nick)
                 .putString("ne_avatar", result.avatar)
+                .putString("ne_uid", accountUid)
                 .apply()
             showLogin = false
-            showToast("已登录：${result.nickname}")
-            // 登录后立刻换成网易云的每日推荐
+            showToast("已登录：$nick")
+            // 登录后立刻换成网易云的每日推荐，并把本地收藏跟账号对账
             refreshDailyFromAccount()
+            syncLikedFromAccount(silent = true)
         }
     }
 
     fun logout() {
-        SearchApi.cookie = ""
-        SearchApi.authFailed = false
-        loginNickname = ""
-        loginAvatar = ""
-        loginExpired = false
+        loginCheckJob?.cancel()
+        loginCheckJob = null
+        clearLoginState()
         syncSummary = ""
         lastSyncOk = false
         artistsLoadedFor = null
-        prefs.edit()
-            .remove("ne_cookie")
-            .remove("ne_nick")
-            .remove("ne_avatar")
-            .remove("ne_uid")
-            .apply()
         // WebView 里还留着上一个账号的 MUSIC_U：不清掉的话，再点登录会被当成"已登录"直接抓走，
         // 登进来的就是别人（或旧）的账号
         clearWebLoginCookies()
@@ -1301,7 +1466,7 @@ class AppState(private val context: Context) {
         if (SearchApi.cookie.isBlank()) return
         val remote = withContext(Dispatchers.IO) { runCatching { SearchApi.dailyRecommend(30) }.getOrDefault(emptyList()) }
         if (remote.isEmpty()) return
-        preloadCovers(remote.map { it.coverUrl }, coverRowPx)
+        prefetchCovers(remote.map { it.coverUrl }, coverRowPx)
         remote.forEach { known[it.id] = it }
         dailyTracks = remote
         dailyFromAccount = true
@@ -1364,11 +1529,23 @@ class AppState(private val context: Context) {
         remoteTriedFor = today
         dailyLoading = true
         scope.launch {
+            // 开机校验还没回来时先等它，避免用失效 cookie 请求完又给出“网络失败”的错话
+            loginCheckJob?.join()
+            if (loginExpired) {
+                dailyLoading = false
+                dailyTracks = emptyList()
+                dailyError = "网易云登录已失效，重新登录后才有每日推荐"
+                if (playDailyOnReady) {
+                    playDailyOnReady = false
+                    showToast(dailyError!!)
+                }
+                return@launch
+            }
             val result = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.dailyRecommend(30) }
             }
             val remote = result.getOrDefault(emptyList())
-            loginExpired = SearchApi.authFailed
+            if (SearchApi.authFailed) loginExpired = true
             android.util.Log.i(
                 "AppState",
                 "daily n=${remote.size} err=${result.exceptionOrNull()?.javaClass?.simpleName} authFailed=${SearchApi.authFailed}"
@@ -1376,7 +1553,7 @@ class AppState(private val context: Context) {
             if (remote.isEmpty()) {
                 dailyLoading = false
                 dailyTracks = emptyList()
-                dailyError = if (SearchApi.authFailed) {
+                dailyError = if (loginExpired || SearchApi.authFailed) {
                     "网易云登录已失效，重新登录后才有每日推荐"
                 } else {
                     "没拿到网易云的每日推荐，稍后再试"
@@ -1387,7 +1564,7 @@ class AppState(private val context: Context) {
                 }
                 return@launch
             }
-            preloadCovers(remote.map { it.coverUrl }, coverRowPx)
+            prefetchCovers(remote.map { it.coverUrl }, coverRowPx)
             dailyError = null
             remote.forEach { known[it.id] = it }
             dailyTracks = remote
@@ -1488,7 +1665,7 @@ class AppState(private val context: Context) {
             val detail = withContext(Dispatchers.IO) {
                 runCatching { SearchApi.album(album.id) }.getOrDefault(AlbumDetail(album.name, album.artist, album.coverUrl, emptyList()))
             }
-            preloadCovers(listOf(detail.coverUrl) + detail.tracks.map { it.coverUrl }, coverHeaderPx)
+            prefetchCovers(listOf(detail.coverUrl) + detail.tracks.map { it.coverUrl }, coverHeaderPx)
             detail.tracks.forEach { known[it.id] = it }
             albumDetail = detail
             albumLoading = false
@@ -1529,7 +1706,7 @@ class AppState(private val context: Context) {
                     if (matched != null) SearchApi.artistAlbums(matched.id) else SearchApi.albums(query)
                 }.getOrDefault(emptyList())
             }
-            preloadCovers(list.map { it.coverUrl }, coverRowPx)
+            prefetchCovers(list.map { it.coverUrl }, coverRowPx)
             if (searchQuery.trim() == query) albums = list
             albumsLoading = false
         }
@@ -1556,6 +1733,11 @@ class AppState(private val context: Context) {
             artistsLoadedFor = null
             artistsError = "没登录网易云"
             android.util.Log.i("AppState", "followedArtists skipped: cookie blank")
+            return
+        }
+        if (loginExpired) {
+            followedArtists = emptyList()
+            artistsError = "网易云登录已失效"
             return
         }
         if (artistsLoadedFor == cookie) return
@@ -1725,8 +1907,8 @@ class AppState(private val context: Context) {
         val previous = currentTrack
         if (previous != null && previous.id != track.id) {
             reportPlayback(previous, positionMs, completed = false)
-            reportGuardId = null
         }
+        resetPlaybackReport()
         currentTrack = track
         if (playOrder.none { it.id == track.id }) rebuildPlayOrder()
         currentIndex = tracks.indexOfFirst { it.id == track.id }
@@ -1740,8 +1922,11 @@ class AppState(private val context: Context) {
         coverComments = emptyList()
         coverCommentsFor = ""
         failedSources = mutableSetOf()
+        lastAttemptErrored = false
+        lastAttemptBadDuration = false
         // 换歌先把上一首的来源/音质清掉，免得没缓存的新歌顶着“本地缓存”在加载。
         lastSourceName = null
+        lastSourceId = null
         lastQuality = null
         player.stop()
         // 上一首要是不再收藏了，切走以后才删本地文件。
@@ -1755,6 +1940,9 @@ class AppState(private val context: Context) {
         }
         playing = true
         setPlayIntent(true)
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchFor = ""
         playJob?.cancel()
         playJob = scope.launch {
             loadLyric(track)
@@ -1762,8 +1950,6 @@ class AppState(private val context: Context) {
         }
         scope.launch { loadLikeCount(track) }
         addRecent(track)
-        // 自动缓存下一曲：先让当前这首解析、起播，再预下下一首，别抢占解析和带宽
-        if (autoCacheNext) scope.launch { delay(3_000); cacheNextTrack() }
     }
 
     private suspend fun loadLikeCount(track: Track) {
@@ -1860,12 +2046,14 @@ class AppState(private val context: Context) {
             }
             if (file != null && currentTrack?.id == track.id) {
                 lastSourceName = null
+                lastSourceId = null
                 lastQuality = "缓存"
                 playLocal(file, track)
                 return
             }
             playingLocalId = null
             lastAttemptErrored = false
+            lastAttemptBadDuration = false
             // 音源挑选：只挑已经 init 的脚本，并且把“自报支持这首歌平台”的排在前面。
             // 之前是所有启用的音源一律按顺序试，不支持这个平台的也占掉 2 秒预算，
             // 轮到真能放的那家时整轮已经耗光了。
@@ -1949,7 +2137,12 @@ class AppState(private val context: Context) {
                             demoteIfUnsupported(src.id)
                         }
                     }
-                    withTimeoutOrNull(budgetMs + 500L) { winner.await() }
+                    withTimeoutOrNull(budgetMs + 500L) {
+                        while (!winner.isCompleted) {
+                            if (jobs.all { it.isCompleted }) return@withTimeoutOrNull
+                            delay(20)
+                        }
+                    }
                     // 已经有赢家了：其余的还在等脚本回话，直接不等
                     jobs.forEach { it.cancel() }
                 }
@@ -1964,9 +2157,11 @@ class AppState(private val context: Context) {
                 lastName = src.name
                 lastQual = quality
                 lastSourceName = src.name
+                lastSourceId = src.id
                 lastQuality = quality
+                lastAttemptBadDuration = false
                 playUrl(url, track)
-                val started = !playIntent || awaitPlaybackStart(track, graceMs)
+                val started = awaitPlaybackStart(track, graceMs)
                 if (started) {
                     rankSource(src.id, toFront = true)
                     // 收藏的歌顺手把整首拉到本地，这是唯一会写缓存的地方。
@@ -1975,6 +2170,12 @@ class AppState(private val context: Context) {
                     resolvedUrls.remove(track.id)
                     errored = errored || lastAttemptErrored
                     lastAttemptErrored = false
+                    if (lastAttemptBadDuration) {
+                        // 时长不对是这家音源自己的问题：本轮跳过，坏地址也不再拿去宽限重试
+                        failedSources += src.id
+                        lastAttemptBadDuration = false
+                        lastUrl = null
+                    }
                     player.stop()
                 }
                 return started
@@ -1992,10 +2193,53 @@ class AppState(private val context: Context) {
                     delay(SWITCH_RETRY_MS)
                     continue
                 }
-                racers.forEach { tried += it.id }
                 val win = race(racers, ATTEMPT_BUDGET_MS)
-                if (win == null || currentTrack?.id != track.id) continue
+                if (win == null || currentTrack?.id != track.id) {
+                    // 这一批都没回地址：都算试过，下一轮等别的脚本就位
+                    racers.forEach { tried += it.id }
+                    continue
+                }
+                // 只记赢家试过；同批被取消的其余音源下一轮还要接着问，否则赢家失败就换不动源
+                tried += win.first.id
                 if (playFrom(win, ATTEMPT_BUDGET_MS)) return
+            }
+            // 音源上游集体抽风时，网易云公开的 outer 直链还能放免费歌（固定 128k）。
+            // 探一下 content-type 确认是音频（VIP 歌会回网页），是就直接起播，不等第二轮干等。
+            suspend fun tryDirectOuter(): Boolean {
+                if (track.platform != "wy") return false
+                if (DIRECT_SOURCE_ID in failedSources) return false
+                val sid = track.songId.ifBlank { track.id.substringAfter(":", "") }
+                if (sid.isBlank()) return false
+                val direct = "https://music.163.com/song/media/outer/url?id=$sid.mp3"
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching { SearchApi.probe(direct) }.getOrDefault(false)
+                }
+                if (!ok || currentTrack?.id != track.id) return false
+                Log.i(TAG, "direct outer ${track.id} -> $sid")
+                lastUrl = direct
+                lastId = null
+                lastName = "网易云直连"
+                lastQual = "128k"
+                lastSourceName = "网易云直连"
+                lastSourceId = DIRECT_SOURCE_ID
+                lastQuality = "128k"
+                lastAttemptBadDuration = false
+                playUrl(direct, track)
+                if (awaitPlaybackStart(track, FINAL_GRACE_MS)) {
+                    scope.launch { ensureOffline(track, direct) }
+                    return true
+                }
+                resolvedUrls.remove(track.id)
+                if (lastAttemptBadDuration) {
+                    failedSources += DIRECT_SOURCE_ID
+                    lastAttemptBadDuration = false
+                    lastUrl = null
+                }
+                player.stop()
+                return false
+            }
+            if (lastUrl == null && currentTrack?.id == track.id) {
+                if (tryDirectOuter()) return
             }
             // 第二轮宽预算：冷启动时脚本第一次发 HTTP 要自己建 DNS/TLS，2 秒不够（平板实测整 2 秒被砍）。
             // 连接热了以后同一首歌十几毫秒就回。同样并行问，最慢也就一个宽预算。
@@ -2011,7 +2255,9 @@ class AppState(private val context: Context) {
             if (retry != null && !errored && currentTrack?.id == track.id && playIntent) {
                 Log.i(TAG, "final grace for ${lastName ?: ""} ${retry.take(60)}")
                 lastSourceName = lastName
+                lastSourceId = lastId
                 lastQuality = lastQual
+                lastAttemptBadDuration = false
                 playUrl(retry, track)
                 if (awaitPlaybackStart(track, FINAL_GRACE_MS)) {
                     lastId?.let { rankSource(it, toFront = true) }
@@ -2019,6 +2265,10 @@ class AppState(private val context: Context) {
                     return
                 }
                 resolvedUrls.remove(track.id)
+                if (lastAttemptBadDuration) {
+                    lastId?.let { failedSources += it }
+                    lastAttemptBadDuration = false
+                }
                 player.stop()
             }
             showToast(if (warmupTimedOut) "音源还在加载，等几秒再试" else "所有音源都没加载出来")
@@ -2033,11 +2283,45 @@ class AppState(private val context: Context) {
      * 只认“正在放 + 当前条目就是这首歌”，避免把上一首的出声当成这一首加载成功。
      */
     private suspend fun awaitPlaybackStart(track: Track, timeoutMs: Long): Boolean {
-        // 暂停状态解析到地址就算成功，不必等出声
-        if (!playIntent) return true
+        if (!playIntent) {
+            // 暂停状态解析到地址就算成功，不必等出声；但稍等一下拿到真实时长，好拦截长度不对的音源
+            withTimeoutOrNull(minOf(timeoutMs, 2_000L)) {
+                while (currentTrack?.id == track.id && player.playbackState != Player.STATE_READY) {
+                    if (player.playerError != null) break
+                    delay(80)
+                }
+            }
+            if (player.playbackState == Player.STATE_READY &&
+                isDurationMismatch(player.duration, track.durationMs)
+            ) {
+                Log.i(
+                    TAG,
+                    "paused duration mismatch ${track.id} got=${player.duration}ms " +
+                        "expect=${track.durationMs}ms source=${lastSourceName ?: "-"}"
+                )
+                lastAttemptErrored = true
+                lastAttemptBadDuration = true
+                showToast("${lastSourceName ?: "音源"} 时长不对，换下一个音源")
+                return false
+            }
+            return true
+        }
         if (timeoutMs <= 0L) return false
         return withTimeoutOrNull(timeoutMs) {
             while (currentTrack?.id == track.id) {
+                if (player.playbackState == Player.STATE_READY &&
+                    isDurationMismatch(player.duration, track.durationMs)
+                ) {
+                    Log.i(
+                        TAG,
+                        "attempt duration mismatch ${track.id} got=${player.duration}ms " +
+                            "expect=${track.durationMs}ms source=${lastSourceName ?: "-"}"
+                    )
+                    lastAttemptErrored = true
+                    lastAttemptBadDuration = true
+                    showToast("${lastSourceName ?: "音源"} 时长不对，换下一个音源")
+                    return@withTimeoutOrNull false
+                }
                 if (!playIntent) return@withTimeoutOrNull true
                 if (player.isPlaying && player.currentMediaItem?.mediaId == track.id) {
                     return@withTimeoutOrNull true
@@ -2170,7 +2454,7 @@ class AppState(private val context: Context) {
             try {
                 val url = knownUrl ?: resolvedUrls[track.id] ?: resolveUrlFor(track) ?: return@launch
                 val ok = downloadSlots.withPermit {
-                    withContext(Dispatchers.IO) { offline.download(track.id, url) }
+                    withContext(Dispatchers.IO) { offline.download(track.id, url, track.durationMs) }
                 }
                 if (ok) refreshCacheStats()
                 Log.i(TAG, "cache-done ${track.id} ok=$ok")
@@ -2180,21 +2464,59 @@ class AppState(private val context: Context) {
         }
     }
 
+    private var prefetchJob: Job? = null
+    private var prefetchFor = ""
+
     /**
-     * 自动缓存下一曲：按当前播放顺序取下一首预下到本地。
-     * 单曲循环没有"下一曲"，跳过；列表只有一首也跳过。
+     * 当前歌播起来后，自动预取下一首：评论总数先拉（轻量 limit=1），
+     * 音频缓存隔几秒再下，别和当前这首起播抢带宽。单曲循环没有下一首，跳过。
      */
-    private fun cacheNextTrack() {
-        if (!autoCacheNext) return
-        if (playMode == PlayMode.SINGLE) return
-        val current = currentTrack ?: return
+    private fun scheduleNextPrefetch() {
+        val track = currentTrack ?: return
+        if (prefetchFor == track.id) return
+        prefetchFor = track.id
+        prefetchJob?.cancel()
+        prefetchJob = scope.launch {
+            if (playMode == PlayMode.SINGLE) return@launch
+            val next = nextTrackForPrefetch() ?: return@launch
+            known[next.id] = next
+            launch {
+                delay(800)
+                if (currentTrack?.id != track.id) return@launch
+                prefetchCommentCount(next)
+            }
+            launch {
+                delay(3_000)
+                if (currentTrack?.id != track.id) return@launch
+                if (next.songId.isNotBlank()) ensureCached(next)
+            }
+        }
+    }
+
+    /** 按当前播放顺序取下一首，和 [playNext] 同一张表。 */
+    private fun nextTrackForPrefetch(): Track? {
+        val current = currentTrack ?: return null
         val order = playOrder.ifEmpty { queue.ifEmpty { tracks } }
-        if (order.size < 2) return
+        if (order.size < 2) return null
         val idx = order.indexOfFirst { it.id == current.id }
         val next = order[if (idx < 0) 0 else (idx + 1) % order.size]
-        if (next.id == current.id) return
-        known[next.id] = next
-        ensureCached(next)
+        return next.takeIf { it.id != current.id }
+    }
+
+    private suspend fun prefetchCommentCount(track: Track) {
+        val songId = track.songId
+        if (songId.isBlank()) return
+        if (prefetchedCommentCounts.containsKey(songId)) return
+        val cached = withContext(Dispatchers.IO) { readCommentCache(songId) }
+        if (cached != null) {
+            prefetchedCommentCounts[songId] = cached.first
+            return
+        }
+        if (SearchApi.coolingDown) return
+        val total = withContext(Dispatchers.IO) {
+            runCatching { SearchApi.commentTotal(songId) }.getOrDefault(0)
+        }
+        if (total > 0) prefetchedCommentCounts[songId] = total
     }
 
     /** 只有拿地址用，不碰播放器。 */
@@ -2279,6 +2601,17 @@ class AppState(private val context: Context) {
     /** 进软件接着上次播放：没有记录才退回最近播放/收藏第一首。 */
     fun autoStart() {
         if (currentTrack != null) return
+        if (!bootstrapReady) {
+            if (!autoStartQueued) {
+                autoStartQueued = true
+                scope.launch {
+                    bootstrapJob?.join()
+                    autoStartQueued = false
+                    autoStart()
+                }
+            }
+            return
+        }
         // 进程没死、播放器还在跑：以播放器里真实的条目接管，不要拿落盘的 last_track 去猜。
         if (adoptLivePlayer()) return
         if (restoreLastSession()) return
@@ -2329,6 +2662,7 @@ class AppState(private val context: Context) {
             playing = live.isPlaying
             positionMs = live.currentPosition.coerceAtLeast(0L)
             if (live.duration > 0L) playerDurationMs = live.duration
+            if (live.isPlaying) scheduleNextPrefetch()
             return true
         }
         known[track.id] = track
@@ -2336,11 +2670,17 @@ class AppState(private val context: Context) {
         lyrics = track.lyrics
         playing = live.isPlaying
         setPlayIntent(live.isPlaying)
+        prefetchJob?.cancel()
+        prefetchJob = null
+        prefetchFor = ""
         positionMs = live.currentPosition.coerceAtLeast(0L)
         playerDurationMs = if (live.duration > 0L) live.duration else track.durationMs
         // 换曲目重来：上一首的来源/音质/评论/收藏数都不能带过来
         lastQuality = null
         lastSourceName = null
+        lastSourceId = null
+        lastAttemptErrored = false
+        lastAttemptBadDuration = false
         failedSources = mutableSetOf()
         pendingSeekMs = 0L
         commentBadge = 0
@@ -2355,6 +2695,7 @@ class AppState(private val context: Context) {
         }
         queueTitle = prefs.getString("queue_title", "").orEmpty()
         currentIndex = tracks.indexOfFirst { it.id == track.id }
+        if (live.isPlaying) scheduleNextPrefetch()
         scope.launch {
             loadLyric(track)
             ensureCoverComments()
@@ -2564,23 +2905,44 @@ class AppState(private val context: Context) {
         if (playMode == PlayMode.SINGLE) currentTrack?.let { play(it) } else playNext()
     }
 
+    /** 切歌/重播时重置本首的上报状态：单曲循环每遍都能重新上报。 */
+    private fun resetPlaybackReport() {
+        reportDone = false
+        reportComplete = false
+        listenedMs = 0L
+    }
+
     /**
-     * 听歌上报：只有登录后才发，且只听满 30 秒或播完才算一次。
-     * 一首一次、失败不重试，避免堆请求和刷量。
+     * 听歌上报：只有登录后才发，实际听满 30 秒先报一次 play，播完再补一次 playend；
+     * 同一首同一阶段只报一次，失败最多重试一次，不刷量。
      */
     private fun reportPlayback(track: Track?, playedMs: Long, completed: Boolean) {
         if (track == null || track.songId.isBlank()) return
-        if (SearchApi.cookie.isBlank()) return
-        if (!completed && playedMs < 30_000L) return
-        if (reportGuardId == track.id) return
-        reportGuardId = track.id
+        if (SearchApi.cookie.isBlank() || loginExpired) return
+        if (completed) {
+            if (reportComplete) return
+        } else {
+            if (listenedMs < 30_000L || reportDone) return
+        }
+        reportDone = true
+        if (completed) reportComplete = true
         val total = ((if (track.durationMs > 0L) track.durationMs else playedMs) / 1000L).toInt().coerceAtLeast(1)
         val played = (playedMs / 1000L).toInt().coerceIn(1, total)
         val songId = track.songId
         scope.launch {
+            var ok = false
             withContext(Dispatchers.IO) {
-                runCatching { SearchApi.scrobble(songId, played, total, completed) }
+                for (attempt in 0 until 2) {
+                    ok = runCatching { SearchApi.scrobble(songId, played, total, completed) }
+                        .getOrDefault(false)
+                    if (ok) break
+                    if (attempt == 0) Thread.sleep(1_500L)
+                }
             }
+            Log.i(
+                TAG,
+                "scrobble ${if (completed) "playend" else "play"} id=$songId progress=$played/$total ok=$ok"
+            )
         }
     }
 
@@ -2633,7 +2995,7 @@ class AppState(private val context: Context) {
                 return@launch
             }
             // 首次进面板：头像备齐再整批渲染；翻页是往下续，不拦
-            if (reset) preloadCovers((page.hot + page.items).map { it.avatarUrl }, coverAvatarPx)
+            if (reset) prefetchCovers((page.hot + page.items).map { it.avatarUrl }, coverAvatarPx)
             if (page.total > 0) commentTotal = page.total
             if (reset) hotComments = page.hot
             val merged = if (reset) page.items else comments + page.items
@@ -2657,6 +3019,44 @@ class AppState(private val context: Context) {
         positionMs = target
     }
 
+    /**
+     * 重置某首歌的音源：清掉本地整首缓存、已记住的解析地址和本轮失败名单，重新问音源。
+     * 正在播的那首会立刻重新拉取并起播；其它歌删掉缓存，下次播放时重新拉。
+     */
+    fun resetTrackSource(track: Track) {
+        known[track.id] = track
+        resolvedUrls.remove(track.id)
+        downloadJobs.remove(track.id)?.cancel()
+        if (currentTrack?.id == track.id) {
+            failedSources = mutableSetOf()
+            lastAttemptErrored = false
+            lastAttemptBadDuration = false
+            lastSourceName = null
+            lastSourceId = null
+            lastQuality = null
+            playingLocalId = null
+            playerDurationMs = track.durationMs
+            positionMs = 0L
+            pendingSeekMs = 0L
+            playJob?.cancel()
+            player.stop()
+            playing = true
+            setPlayIntent(true)
+            playJob = scope.launch {
+                withContext(Dispatchers.IO) { offline.delete(track.id) }
+                refreshCacheStats()
+                resolveAndPlay(track)
+            }
+            showToast("已重置音源，重新拉取")
+        } else {
+            scope.launch {
+                withContext(Dispatchers.IO) { offline.delete(track.id) }
+                refreshCacheStats()
+            }
+            showToast("已重置，下次播放重新拉取音源")
+        }
+    }
+
     /** 从列表里直接收藏/取消收藏：先把这首歌登记进 known，取消收藏后才留得住它的资料。 */
     fun toggleLikeTrack(track: Track) {
         known[track.id] = track
@@ -2668,12 +3068,15 @@ class AppState(private val context: Context) {
         val removing = id in likedIds
         val syncTrack = known[id] ?: likedLibrary[id]
         likedIds = if (removing) likedIds - id else likedIds + id
-        if (removing) likedLibrary.remove(id) else known[id]?.let { likedLibrary[id] = it }
-        // 新收藏排最前，取消收藏就从顺序里摘掉
-        likedOrder.remove(id)
-        if (!removing) likedOrder.add(0, id)
+        if (removing) {
+            likedLibrary.remove(id)
+            likedAt.remove(id)
+        } else {
+            known[id]?.let { likedLibrary[id] = it }
+            likedAt[id] = nextLikedAt()
+        }
         prefs.edit().putStringSet("liked", likedIds).apply()
-        saveLikedOrder()
+        saveLikedAt()
         saveLikedLibrary()
         // 取消收藏就把离线文件和封面缓存一起删掉，别留着占额度。
         if (removing) {
@@ -2738,23 +3141,20 @@ class AppState(private val context: Context) {
             }
             val merged = likedIds.toMutableSet()
             var added = 0
-            val newIds = mutableListOf<String>()
+            // 刚导入的按歌单顺序当作一次收藏，时间从新到旧排在最前
+            var t = maxOf(System.currentTimeMillis(), (likedAt.values.maxOrNull() ?: 0L) + list.size + 1L)
             list.forEach { track ->
                 known[track.id] = track
                 if (merged.add(track.id)) {
                     added++
                     likedLibrary[track.id] = track
-                    newIds.add(track.id)
+                    likedAt[track.id] = t
+                    t -= 1L
                 }
             }
             likedIds = merged
-            // 刚导入的也算新收藏，排在最前
-            newIds.reversed().forEach { id ->
-                likedOrder.remove(id)
-                likedOrder.add(0, id)
-            }
             prefs.edit().putStringSet("liked", likedIds).apply()
-            saveLikedOrder()
+            saveLikedAt()
             saveLikedLibrary()
             val label = name.ifBlank { "歌单" }
             showToast(if (added > 0) "《$label》导入 $added 首，开始下载" else "《$label》里的歌都在收藏里了")
@@ -2793,7 +3193,7 @@ class AppState(private val context: Context) {
         rankingLoading = true
         scope.launch {
             val list = withContext(Dispatchers.IO) { runCatching { SearchApi.rankings() }.getOrDefault(emptyList()) }
-            preloadCovers(list.map { it.coverUrl }, coverTilePx)
+            prefetchCovers(list.map { it.coverUrl }, coverTilePx)
             rankings = list
             rankingLoading = false
         }
@@ -2814,7 +3214,7 @@ class AppState(private val context: Context) {
                 runCatching { SearchApi.playlist(item.id) }.getOrDefault("" to emptyList())
             }
             if (!showRanking || rankTitle != item.name) return@launch
-            preloadCovers(listOf(item.coverUrl) + list.map { it.coverUrl }, coverRowPx)
+            prefetchCovers(listOf(item.coverUrl) + list.map { it.coverUrl }, coverRowPx)
             if (!showRanking || rankTitle != item.name) return@launch
             if (name.isNotBlank()) rankTitle = name
             rankTracks = list
@@ -2850,7 +3250,7 @@ class AppState(private val context: Context) {
                     coverUrl = e.coverUrl,
                 )
             }
-            preloadCovers(listOf(item.coverUrl) + tracks.map { it.coverUrl }, coverRowPx)
+            prefetchCovers(listOf(item.coverUrl) + tracks.map { it.coverUrl }, coverRowPx)
             if (!showRanking || rankTitle != item.name) return@launch
             rankTracks = tracks
             rankLoading = false
@@ -3089,7 +3489,7 @@ class AppState(private val context: Context) {
             val arr = JSONArray(raw)
             (0 until arr.length()).mapNotNull { i ->
                 val o = arr.optJSONObject(i) ?: return@mapNotNull null
-                trackFromJson(o).also { known[it.id] = it }
+                trackFromJson(o)
             }
         }.getOrDefault(emptyList())
     }
@@ -3122,13 +3522,12 @@ class AppState(private val context: Context) {
         coverUrl = o.optString("cover"),
     )
 
-    /** 收藏曲目（名字/歌手/封面）按收藏顺序落本地，冷启动后列表照样有内容。 */
+    /** 收藏曲目（名字/歌手/封面）按时间倒序落本地，冷启动后列表照样有内容。 */
     private fun saveLikedLibrary() {
         val arr = JSONArray()
         val seen = mutableSetOf<String>()
-        // 按展示顺序（新→旧）写，库里那份顺序和界面看到的一致
-        likedOrder.forEach { id ->
-            if (id !in likedIds || !seen.add(id)) return@forEach
+        likedIds.sortedByDescending { likedAt[it] ?: 0L }.forEach { id ->
+            if (!seen.add(id)) return@forEach
             (likedLibrary[id] ?: known[id])?.let { arr.put(trackJson(it)) }
         }
         likedLibrary.values.forEach { t ->
@@ -3137,16 +3536,37 @@ class AppState(private val context: Context) {
         prefs.edit().putString("liked_tracks", arr.toString()).apply()
     }
 
-    /** 收藏顺序（新→旧）单独存一份，不再依赖收藏库的写入顺序。 */
-    private fun saveLikedOrder() {
-        prefs.edit().putString("liked_order", likedOrder.joinToString("|")).apply()
+    /** 收藏时间落本地，按时间倒序展示靠它。 */
+    private fun saveLikedAt() {
+        val o = JSONObject()
+        likedAt.forEach { (id, ts) -> if (id in likedIds) o.put(id, ts) }
+        prefs.edit().putString("liked_at", o.toString()).apply()
     }
 
-    private fun loadLikedOrder(): List<String> =
-        prefs.getString("liked_order", null)
-            ?.split("|")
-            ?.filter { it.isNotBlank() }
-            .orEmpty()
+    private fun loadLikedAt(): Map<String, Long> {
+        val raw = prefs.getString("liked_at", null) ?: return emptyMap()
+        return runCatching {
+            val o = JSONObject(raw)
+            o.keys().asSequence().mapNotNull { k ->
+                o.optLong(k).takeIf { it > 0L }?.let { k to it }
+            }.toMap()
+        }.getOrDefault(emptyMap())
+    }
+
+    /** 下一次收藏用的时间：严格比已有收藏新，排到最前。 */
+    private fun nextLikedAt(): Long =
+        maxOf(System.currentTimeMillis(), (likedAt.values.maxOrNull() ?: 0L) + 1L)
+
+    /** 按给定顺序（新→旧）给缺少收藏时间的歌补上时间，补出来的比已有时间都早。 */
+    private fun fillMissingLikedAt(orderedIds: List<String>) {
+        val missing = orderedIds.filter { it in likedIds && (likedAt[it] ?: 0L) <= 0L }.distinct()
+        if (missing.isEmpty()) return
+        var t = (likedAt.values.filter { it > 0L }.minOrNull() ?: (System.currentTimeMillis() + 1L)) - 1L
+        missing.forEach { id ->
+            likedAt[id] = t
+            t -= 1L
+        }
+    }
 
     private fun loadLikedLibrary(): Map<String, Track> {
         val raw = prefs.getString("liked_tracks", null) ?: return emptyMap()
@@ -3190,6 +3610,8 @@ class AppState(private val context: Context) {
     companion object {
         /** 播放/换源过程日志。默认 INFO：这台机器上 D 级会被系统吞掉，看不到换源过程。 */
         private const val TAG = "AppState"
+        /** 兜底直连在 failedSources 里的占位 id（不是真实脚本）。 */
+        private const val DIRECT_SOURCE_ID = "wy-direct"
         /** 进程内当前驱动播放器的界面实例；新的接管时让旧的停手。 */
         private var activeState: WeakReference<AppState>? = null
 

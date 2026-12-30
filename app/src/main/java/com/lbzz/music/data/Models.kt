@@ -20,6 +20,23 @@ data class Track(
     val publishTime: Long = 0L,
 )
 
+/**
+ * 音源实际时长和歌曲时长是否明显对不上：短于一分钟而原曲更长直接判坏源；
+ * 其余按 10 秒或 10% 的容差比，避免不同码率版本几秒的误差误杀。
+ */
+fun isDurationMismatch(actualMs: Long, expectedMs: Long): Boolean {
+    if (actualMs <= 0L || expectedMs <= 0L) return false
+    if (actualMs < 60_000L && expectedMs >= 60_000L) return true
+    val diff = kotlin.math.abs(actualMs - expectedMs)
+    return diff > maxOf(10_000L, expectedMs / 10)
+}
+
+/** 歌单曲目和它加入歌单的时间（毫秒时间戳，拿不到为 0）。 */
+data class PlaylistEntry(
+    val track: Track,
+    val addedAt: Long = 0L,
+)
+
 /** 批量补的歌名以外的信息：封面和发行时间，两次搜索都省一次请求。 */
 data class SongExtra(
     val coverUrl: String = "",

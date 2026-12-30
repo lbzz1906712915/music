@@ -303,10 +303,14 @@ class QuickJsEngine(private val context: Context) : SourceEngine {
 
     /** 定时器驱动：QuickJS 没有事件循环，setTimeout/setInterval 只能由外面反复戳。 */
     private suspend fun pumpLoop(rt: Runtime) {
+        // 没有待解析请求、也没有挂起定时器时逐级退避，避免每个音源线程 8 次/秒空转。
+        var idleLevel = 0
         while (true) {
             val busy = rt.pending.isNotEmpty()
             runCatching { tick(rt) }
-            delay(if (busy) PUMP_BUSY_MS else PUMP_IDLE_MS)
+            idleLevel = if (busy || rt.timers > 0) 0 else (idleLevel + 1).coerceAtMost(2)
+            val wait = if (busy) PUMP_BUSY_MS else PUMP_IDLE_MS shl idleLevel
+            delay(wait)
         }
     }
 

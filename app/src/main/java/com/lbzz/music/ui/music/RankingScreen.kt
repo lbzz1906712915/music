@@ -31,8 +31,8 @@ import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
 import com.lbzz.music.ui.CoverArt
-import com.lbzz.music.ui.common.BarsLoading
-import com.lbzz.music.ui.common.CoverImage
+import com.lbzz.guard.components.BarsLoading
+import com.lbzz.guard.components.CoverImage
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.guard.components.fathomScrollEdgeFade
 import com.lbzz.music.ui.theme.AppColor
@@ -73,7 +73,7 @@ fun RankingScreen(state: AppState, onClose: () -> Unit) {
 
         if (state.rankLoading) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                BarsLoading()
+                BarsLoading(startColor = AppColor.BarStart, endColor = AppColor.BarEnd)
             }
         } else if (state.rankTracks.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

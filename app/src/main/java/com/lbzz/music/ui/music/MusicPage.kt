@@ -40,6 +40,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -69,8 +74,8 @@ import com.lbzz.guard.components.FathomButtonTone
 import com.lbzz.guard.components.FathomButtonSize
 import com.lbzz.guard.components.FathomButton
 import com.lbzz.guard.components.FathomGlassSurface
-import com.lbzz.guard.components.FathomTopBar
 import com.lbzz.guard.components.LocalFathomBackdrop
+import com.lbzz.guard.components.Motion
 import com.lbzz.guard.components.fathomBackdropSource
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -79,13 +84,13 @@ import com.lbzz.music.data.AppState
 import com.lbzz.music.data.RankItem
 import com.lbzz.music.data.Track
 import com.lbzz.music.ui.CoverArt
-import com.lbzz.music.ui.common.BarsLoading
-import com.lbzz.music.ui.common.CoverImage
-import com.lbzz.music.ui.common.AvatarImage
+import com.lbzz.guard.components.BarsLoading
+import com.lbzz.guard.components.CoverImage
+import com.lbzz.guard.components.AvatarImage
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import com.lbzz.music.data.ArtistItem
-import com.lbzz.music.ui.common.HeatFlame
+import com.lbzz.guard.components.HeatFlame
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.pressClick
 import com.lbzz.guard.components.fathomScrollEdgeFade
@@ -119,34 +124,48 @@ fun MusicPage(
     Column(
         Modifier
             .fillMaxSize()
+            .statusBarsPadding()
     ) {
-        if (!searching) {
-            FathomTopBar {
-                Row(
+        // 顶栏只留内容、不铺玻璃底：这一页的背景是封面光晕，磨砂会把顶部压暗一截。
+        // 进入搜索态时整行高度弹簧收起，搜索框跟着平滑上移到页顶。
+        AnimatedVisibility(
+            visible = !searching,
+            enter = expandVertically(
+                animationSpec = Motion.spatialSizeStrict,
+                expandFrom = Alignment.Top,
+            ) + fadeIn(animationSpec = Motion.fade),
+            exit = shrinkVertically(
+                animationSpec = Motion.spatialSizeStrict,
+                shrinkTowards = Alignment.Top,
+            ) + fadeOut(animationSpec = Motion.fade),
+        ) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = FathomSpace.pageEdge,
+                        top = FathomSpace.sm,
+                        end = FathomSpace.pageEdge,
+                        bottom = FathomSpace.md,
+                    ),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                // 左边只放品牌标记那三根渐变波形条，不带图标白底
+                Image(
+                    painter = painterResource(com.lbzz.music.R.drawable.ic_brand_bars),
+                    contentDescription = "聆",
+                    modifier = Modifier.size(width = 10.dp, height = 16.dp)
+                )
+                Spacer(Modifier.weight(1f))
+                Box(
                     Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = FathomSpace.pageEdge,
-                            top = FathomSpace.sm,
-                            end = FathomSpace.pageEdge,
-                            bottom = FathomSpace.md,
-                        ),
-                    verticalAlignment = Alignment.CenterVertically
+                        .size(38.dp)
+                        .pressClick(onClick = onOpenSettings),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text("聆", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = FathomColors.White)
-                    Spacer(Modifier.weight(1f))
-                    Box(
-                        Modifier
-                            .size(38.dp)
-                            .pressClick(onClick = onOpenSettings),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = FathomColors.White.copy(alpha = 0.62f))
-                    }
+                    Icon(Icons.Filled.Settings, "设置", Modifier.size(22.dp), tint = FathomColors.White.copy(alpha = 0.62f))
                 }
             }
-        } else {
-            Spacer(Modifier.statusBarsPadding())
         }
 
         SearchBar(
@@ -193,7 +212,7 @@ private fun HomeFeed(state: AppState, isTablet: Boolean, bottomInset: androidx.c
     val pageBackdrop = LocalFathomBackdrop.current
     if (state.rankings.isEmpty() && state.rankingLoading) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            BarsLoading()
+            BarsLoading(startColor = AppColor.BarStart, endColor = AppColor.BarEnd)
         }
         return
     }
@@ -354,7 +373,7 @@ private fun SongsResult(state: AppState, isTablet: Boolean, bottomInset: android
                 .height(240.dp),
             contentAlignment = Alignment.Center
         ) {
-            BarsLoading()
+            BarsLoading(startColor = AppColor.BarStart, endColor = AppColor.BarEnd)
         }
         return
     }
@@ -484,7 +503,7 @@ private fun AlbumsResult(state: AppState, isTablet: Boolean, bottomInset: androi
                 .height(240.dp),
             contentAlignment = Alignment.Center
         ) {
-            BarsLoading()
+            BarsLoading(startColor = AppColor.BarStart, endColor = AppColor.BarEnd)
         }
         return
     }
@@ -609,6 +628,7 @@ private fun SearchBar(
             FathomInput(
                 state = field,
                 placeholder = "搜索歌曲、歌手",
+                placeholderColor = FathomColors.White.copy(alpha = 0.6f),
                 maxLines = 1,
                 // 搜索框不做玻璃：方寸一方的小框叠雾只会像"框自己发亮"，退回调用点给的半透薄底
                 glass = false,

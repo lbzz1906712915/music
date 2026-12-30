@@ -32,7 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lbzz.music.data.AppState
 import com.lbzz.music.data.asClock
-import com.lbzz.music.ui.common.BarsLoading
+import com.lbzz.guard.components.BarsLoading
 import com.lbzz.music.ui.common.TrackMenuButton
 import com.lbzz.music.ui.common.pressClick
 import com.lbzz.guard.components.fathomScrollEdgeFade
@@ -76,7 +76,7 @@ fun DailyScreen(state: AppState, onClose: () -> Unit) {
                     .height(240.dp),
                 contentAlignment = Alignment.Center
             ) {
-                BarsLoading()
+                BarsLoading(startColor = AppColor.BarStart, endColor = AppColor.BarEnd)
             }
             return@Column
         }
